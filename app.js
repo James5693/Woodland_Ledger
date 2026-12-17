@@ -7,6 +7,7 @@
   const CSV_URL = String(CFG.csvUrl || '').trim();
   const DEMO = !CSV_URL;
   const OPEN_ON = /^\d{4}$/.test(String(CFG.defaultSeason ?? '')) ? Number(CFG.defaultSeason) : (CFG.defaultSeason === 'all' ? 'all' : 'auto');
+  const CONFIG_PLAYERS = Object.keys(CFG.players || {}).map(n => n.trim()).filter(Boolean);
   const STORE = { data: 'woodland-ledger:data:v1', me: 'woodland-ledger:me', asked: 'woodland-ledger:asked-me' };
 
   /* ---------- Reference data ---------- */
@@ -307,6 +308,8 @@
   const M = () => state.model;
   const me = () => { const n = store.get(STORE.me); return n && state.colours.has(n) ? n : null; };
   const colour = n => state.colours.get(n) || '#9CA3A0';
+  // Everyone the app knows: by standings when there are results, then config.js, then anyone else in the sheet.
+  const knownPlayers = () => [...new Set([...(M() ? M().board.map(p => p.name) : []), ...CONFIG_PLAYERS, ...[...state.colours.keys()].sort()])];
   const yearLabel = () => (state.year === 'all' ? 'all time' : String(state.year));
 
   // Colours stay the same whichever year is showing: config first, then the palette in name order.
@@ -341,7 +344,7 @@
     try {
       state.all = buildGames(parseCSV(csv || ''));
       state.years = [...new Set(state.all.map(g => g.year).filter(y => y != null))].sort((a, b) => b - a);
-      state.colours = assignColours([...new Set(state.all.flatMap(g => g.rows.map(r => r.player)))].sort());
+      state.colours = assignColours([...new Set([...CONFIG_PLAYERS, ...state.all.flatMap(g => g.rows.map(r => r.player))])].sort());
       if (state.year == null || (state.year !== 'all' && !state.years.includes(state.year) && state.year !== defaultYear())) state.year = defaultYear();
       applyYear();
       state.source = source; state.at = at;
@@ -423,8 +426,8 @@
     const m = M();
     const head = `<header class="lt"><div><h1>Woodland Ledger</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}<span id="updated">${esc(updatedText())}</span></p></div>
       <div style="display:flex;gap:8px"><button class="iconbtn" data-act="who" aria-label="Choose whose phone this is">${ICON.person}</button>${DEMO ? '' : `<button class="iconbtn${state.loading ? ' spin' : ''}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button>`}</div></header>`;
-    if (!m) return head + banner() + (state.loading ? '' : emptyState());
-    if (!m.games.length) return head + banner() + inProgress() + (state.live.length ? '<div class="empty"><h2>No results yet</h2><p>Standings appear here once a game has a winner.</p></div>' : emptyState());
+    if (!m) return head + banner() + (state.loading ? '' : askWho() + emptyState());
+    if (!m.games.length) return head + banner() + askWho() + inProgress() + (state.live.length ? '<div class="empty"><h2>No results yet</h2><p>Standings appear here once a game has a winner.</p></div>' : emptyState());
     return head + banner() + askWho() + leaderLine() + podium() + myCard() + inProgress() + standings() + lastGame() + recentBadges();
   }
 
@@ -444,10 +447,10 @@
   }
 
   function askWho() {
-    if (me() || store.get(STORE.asked)) return '';
+    if (me() || store.get(STORE.asked) || !knownPlayers().length) return '';
     return `<section class="card padded" style="margin-bottom:18px"><h2 style="font-size:18px;margin:0 0 4px">Whose phone is this?</h2>
       <p style="margin:0 0 12px;color:var(--ink2);font-size:14px">Pick yourself and the app will lead with your stats. You can still see everyone's.</p>
-      <div style="display:flex;flex-wrap:wrap;gap:8px">${M().board.map(p => `<button class="pill" style="padding:6px 12px 6px 6px;display:inline-flex;align-items:center;gap:8px;border:0;font-size:14px" data-act="set-me" data-name="${esc(p.name)}">${tok(p.name, 's')}${esc(p.name)}</button>`).join('')}
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${knownPlayers().map(n => `<button class="pill" style="padding:6px 12px 6px 6px;display:inline-flex;align-items:center;gap:8px;border:0;font-size:14px" data-act="set-me" data-name="${esc(n)}">${tok(n, 's')}${esc(n)}</button>`).join('')}
       <button class="pill" style="border:0;padding:8px 12px;font-size:14px;background:transparent;color:var(--ink2)" data-act="skip-me">Not now</button></div></section>`;
   }
 
@@ -824,13 +827,14 @@
 
   /* ---------- Whose phone ---------- */
   function openWho() {
-    const m = M(); if (!m) return;
     const cur = me();
+    const names = knownPlayers();
     const sheet = document.createElement('div');
     sheet.className = 'sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', 'Whose phone is this');
     sheet.innerHTML = `<div class="inner card padded" style="text-align:left;background:rgba(26,47,35,.96)"><h2 style="font-family:var(--serif);font-weight:600;font-size:24px;margin:0 0 6px">Whose phone is this?</h2>
       <p style="margin:0 0 14px">The app leads with this person's stats. Everyone's stats are still there.</p>
-      <div class="rows">${m.board.map(p => `<button class="row" data-act="set-me" data-name="${esc(p.name)}" style="grid-template-columns:auto 1fr auto"><span class="who">${tok(p.name)}<span class="nm">${esc(p.name)}</span></span><span></span>${p.name === cur ? '<span class="pill win">Selected</span>' : ''}</button>`).join('')}
+      ${names.length ? '' : '<p style="margin:0 0 10px;color:var(--ink2)">Add players to config.js, or log a game, and they\'ll appear here.</p>'}
+      <div class="rows">${names.map(n => `<button class="row" data-act="set-me" data-name="${esc(n)}" style="grid-template-columns:auto 1fr auto"><span class="who">${tok(n)}<span class="nm">${esc(n)}</span></span><span></span>${n === cur ? '<span class="pill win">Selected</span>' : ''}</button>`).join('')}
       <button class="row" data-act="set-me" data-name="" style="grid-template-columns:1fr auto"><span class="nm" style="color:var(--ink2)">No one in particular</span>${!cur ? '<span class="pill win">Selected</span>' : ''}</button></div>
       <button class="btn ghost" data-act="close-sheet" style="margin-top:14px">Done</button></div>`;
     sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-act="close-sheet"]')) sheet.remove(); });
@@ -942,6 +946,7 @@
     navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is optional */ });
   }
 
+  state.colours = assignColours([...CONFIG_PLAYERS].sort());
   state.lastHash = location.hash;
   render();
   load();
