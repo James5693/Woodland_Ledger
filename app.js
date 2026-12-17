@@ -79,6 +79,13 @@
   const link = (route, arg) => `#/${route}${arg != null ? '/' + encodeURIComponent(arg) : ''}`;
   const fmtDate = d => (d ? `${d.d} ${MON[d.m - 1]}` : 'No date');
   const fmtDateLong = d => (d ? `${DAYS[new Date(d.t).getUTCDay()]} ${d.d} ${MONTHS[d.m - 1]}` : 'No date');
+  const todayT = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  const dayOf = g => (g.start ? Math.max(1, Math.round((todayT() - g.start.t) / 864e5) + 1) : null);
+  const took = g => (g.days == null ? '' : g.days === 0 ? 'same day' : plural(g.days, 'day'));
+  const dateRange = g => {
+    if (g.start && g.end && g.days > 0) return `${fmtDate(g.start)} to ${fmtDate(g.end)}${g.start.y !== g.end.y ? ' ' + g.end.y : ''}, ${plural(g.days, 'day')}`;
+    return fmtDateLong(g.date);
+  };
   const listAnd = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -144,8 +151,12 @@
   function buildGames(rows) {
     if (!rows.length) return [];
     const head = rows[0].map(h => h.trim().toLowerCase());
-    const col = name => head.findIndex(h => h === name || h.startsWith(name));
-    const ci = { game: col('game'), date: col('date'), player: col('player'), faction: col('faction'), result: col('result'), score: col('score'), map: col('map'), notes: col('note') };
+    const col = (...names) => {
+      for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; }
+      for (const n of names) { const i = head.findIndex(h => h.startsWith(n)); if (i >= 0) return i; }
+      return -1;
+    };
+    const ci = { game: col('game'), start: col('started', 'start', 'date'), end: col('finished', 'finish', 'ended', 'end'), player: col('player'), faction: col('faction'), result: col('result'), score: col('score'), map: col('map'), notes: col('notes', 'note') };
     if (ci.game < 0 || ci.player < 0) throw new Error('format');
     const byKey = new Map();
     let carried = null;
@@ -158,19 +169,25 @@
       const winType = !win ? null : res.includes('dominance') ? 'dominance' : res.includes('coalition') ? 'coalition' : 'points';
       const scoreNum = parseFloat(get('score').replace(/[^\d.-]/g, ''));
       // A row with no date belongs to the year of the last date above it, so game numbers can restart each year.
-      const date = parseDate(get('date'));
+      const start = parseDate(get('start')), end = parseDate(get('end'));
+      const date = end || start;
       if (date) carried = date;
       const year = carried ? carried.y : null;
       const key = `${year ?? 'undated'}-${id}`;
       let g = byKey.get(key);
-      if (!g) { g = { id, key, year, num: parseFloat(id), date: null, after: carried, map: '', notes: [], rows: [] }; byKey.set(key, g); }
-      if (!g.date && date) g.date = date;
+      if (!g) { g = { id, key, year, num: parseFloat(id), start: null, end: null, after: carried, map: '', notes: [], rows: [] }; byKey.set(key, g); }
+      if (!g.start && start) g.start = start;
+      if (!g.end && end) g.end = end;
       if (!g.map && get('map')) g.map = mapName(get('map'));
       if (get('notes')) g.notes.push(get('notes'));
       if (g.rows.some(x => x.player === player)) continue;
       g.rows.push({ player, faction: factionInfo(get('faction')).name, win, winType, score: Number.isFinite(scoreNum) ? scoreNum : null });
     }
     const games = [...byKey.values()];
+    games.forEach(g => {
+      g.date = g.end || g.start;
+      g.days = g.start && g.end ? Math.max(0, Math.round((g.end.t - g.start.t) / 864e5)) : null;
+    });
     const when = g => (g.date ? g.date.t : g.after ? g.after.t + 1 : Infinity);
     games.sort((a, b) => (when(a) - when(b)) || ((a.num || 0) - (b.num || 0)) || a.id.localeCompare(b.id));
     games.forEach(g => {
@@ -179,6 +196,8 @@
       g.rows.forEach((r, j) => { const key = r.win ? 'W' : (r.score ?? 'none'); if (key !== prev) place = j + 1; prev = key; r.place = place; });
       g.winners = g.rows.filter(r => r.win);
       g.winType = g.winners[0] ? g.winners[0].winType : null;
+      // No winner and no finish date yet: the game is still being played.
+      g.live = !g.winners.length && !g.end;
     });
     return games;
   }
@@ -284,7 +303,7 @@
   }
 
   /* ---------- State ---------- */
-  const state = { all: [], years: [], year: null, colours: new Map(), model: null, source: null, at: 0, error: null, loading: false, filters: { player: '', faction: '', map: '' }, intro: true, scroll: {}, lastHash: '' };
+  const state = { all: [], live: [], years: [], year: null, colours: new Map(), model: null, source: null, at: 0, error: null, loading: false, filters: { player: '', faction: '', map: '' }, intro: true, scroll: {}, lastHash: '' };
   const M = () => state.model;
   const me = () => { const n = store.get(STORE.me); return n && state.colours.has(n) ? n : null; };
   const colour = n => state.colours.get(n) || '#9CA3A0';
@@ -313,7 +332,8 @@
 
   function applyYear() {
     const games = state.year === 'all' ? state.all : state.all.filter(g => g.year === state.year);
-    state.model = analyse(games);
+    state.live = games.filter(g => g.live);
+    state.model = analyse(games.filter(g => !g.live));
     state.filters = { player: '', faction: '', map: '' };
   }
 
@@ -385,13 +405,14 @@
   function banner() {
     if (state.source === 'demo') return '<p class="banner">These are sample games. Add your Google Sheet link to <b>config.js</b> to show your own.</p>';
     if (state.error === 'not-csv') return '<p class="banner err">The sheet link isn\'t sending game data. In Google Sheets, use File, Share, Publish to web, choose the Games sheet and CSV, then paste that link into config.js.</p>';
-    if (state.error === 'format') return '<p class="banner err">The sheet\'s first row needs the headings Game, Date, Player, Faction, Result, Score, Map and Notes.</p>';
+    if (state.error === 'format') return '<p class="banner err">The sheet\'s first row needs at least the headings Game and Player, alongside Started, Finished, Faction, Result, Score, Map and Notes.</p>';
     if (state.error === 'offline' && state.model) return `<p class="banner">Couldn't reach the sheet, so these are the results from ${esc(updatedText().replace('Updated ', '').replace(/^just now$/, 'a moment ago'))}.</p>`;
     return '';
   }
 
   function emptyState() {
     if (state.error === 'offline') return '<div class="empty"><h2>No games to show yet</h2><p>Connect to the internet and refresh to load the season.</p></div>';
+    if (state.live.length) return '<div class="empty"><h2>No results yet</h2><p>They appear once a game has a winner. Games in progress are on the Games tab.</p></div>';
     const other = state.years.find(y => y !== state.year);
     if (state.all.length && other) return `<div class="empty"><h2>No ${esc(yearLabel())} games yet</h2><p>They'll appear here once they're in the sheet.</p><button class="btn ghost" style="width:auto;margin-top:16px" data-act="year" data-y="${other}">See ${other}</button></div>`;
     return `<div class="empty"><h2>No games yet</h2><p>Add your first game to the sheet and it'll appear here.</p></div>`;
@@ -403,8 +424,23 @@
     const head = `<header class="lt"><div><h1>Woodland Ledger</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}<span id="updated">${esc(updatedText())}</span></p></div>
       <div style="display:flex;gap:8px"><button class="iconbtn" data-act="who" aria-label="Choose whose phone this is">${ICON.person}</button>${DEMO ? '' : `<button class="iconbtn${state.loading ? ' spin' : ''}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button>`}</div></header>`;
     if (!m) return head + banner() + (state.loading ? '' : emptyState());
-    if (!m.games.length) return head + banner() + emptyState();
-    return head + banner() + askWho() + leaderLine() + podium() + myCard() + standings() + lastGame() + recentBadges();
+    if (!m.games.length) return head + banner() + inProgress() + (state.live.length ? '<div class="empty"><h2>No results yet</h2><p>Standings appear here once a game has a winner.</p></div>' : emptyState());
+    return head + banner() + askWho() + leaderLine() + podium() + myCard() + inProgress() + standings() + lastGame() + recentBadges();
+  }
+
+  function liveItem(g) {
+    const d = dayOf(g);
+    return `<a class="gitem" href="${link('game', g.key)}"><span class="gno">${esc(g.id)}<small>Game</small></span>
+      <span><span class="win"><span class="pill live">In progress</span></span><div class="sub">${g.rows.map(r => esc(r.player) + (r.player === me() ? ' (you)' : '')).join(', ')}</div><div class="others">${g.rows.map(r => ftok(r.faction, 's')).join('')}</div></span>
+      <span class="when">${d ? `Day ${d}` : 'Not started'}${g.map ? `<br>${esc(g.map)}` : ''}</span></a>`;
+  }
+
+  function inProgress() {
+    const live = state.live;
+    if (!live.length) return '';
+    const mine = me();
+    const sorted = [...live].sort((a, b) => (b.rows.some(r => r.player === mine) - a.rows.some(r => r.player === mine)) || ((a.start ? a.start.t : 0) - (b.start ? b.start.t : 0)));
+    return `<section class="sec"><h2>In progress</h2><p class="hint">${plural(live.length, 'game')} still being played.</p><div class="glist">${sorted.map(liveItem).join('')}</div></section>`;
   }
 
   function askWho() {
@@ -524,18 +560,21 @@
   /* ---------- Games ---------- */
   function viewGames() {
     const m = M();
-    const head = `<header class="lt"><div><h1>Games</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}${m ? plural(m.games.length, 'game') + ' logged' : ''}</p></div></header>`;
-    if (!m || !m.games.length) return head + banner() + emptyState();
+    const head = `<header class="lt"><div><h1>Games</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}${m ? plural(m.games.length, 'game') + ' finished' + (state.live.length ? `, ${state.live.length} in progress` : '') : ''}</p></div></header>`;
+    if (!m || (!m.games.length && !state.live.length)) return head + banner() + emptyState();
     const f = state.filters;
     const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
-    const players = m.board.map(p => p.name);
-    const facs = m.factions.filter(x => x.plays).map(x => x.info.name);
-    const maps = m.maps.filter(x => x.games).map(x => x.name);
+    const everyGame = [...state.live, ...m.games];
+    const players = [...m.board.map(p => p.name), ...new Set(state.live.flatMap(g => g.rows.map(r => r.player)).filter(n => !m.players.has(n)))];
+    const facs = [...new Set(everyGame.flatMap(g => g.rows.map(r => r.faction)))].sort();
+    const maps = [...new Set(everyGame.map(g => g.map).filter(Boolean))].sort((a, b) => MAPS.indexOf(a) - MAPS.indexOf(b));
     const filters = `<div class="filters">
       <select class="chip${f.player ? ' on' : ''}" data-filter="player" aria-label="Filter by player">${opt('', 'All players', f.player)}${players.map(n => opt(n, n + you(n), f.player)).join('')}</select>
       <select class="chip${f.faction ? ' on' : ''}" data-filter="faction" aria-label="Filter by faction">${opt('', 'All factions', f.faction)}${facs.map(n => opt(n, n, f.faction)).join('')}</select>
       <select class="chip${f.map ? ' on' : ''}" data-filter="map" aria-label="Filter by map">${opt('', 'All maps', f.map)}${maps.map(n => opt(n, n, f.map)).join('')}</select></div>`;
-    const list = m.games.filter(g => (!f.player || g.rows.some(r => r.player === f.player)) && (!f.faction || g.rows.some(r => r.faction === f.faction && (!f.player || r.player === f.player))) && (!f.map || g.map === f.map)).reverse();
+    const keep = g => (!f.player || g.rows.some(r => r.player === f.player)) && (!f.faction || g.rows.some(r => r.faction === f.faction && (!f.player || r.player === f.player))) && (!f.map || g.map === f.map);
+    const list = m.games.filter(keep).reverse();
+    const live = state.live.filter(keep);
     const mine = me();
     const items = list.map(g => {
       const w = g.winners;
@@ -545,16 +584,26 @@
       const myLine = myRow && !myRow.win ? `<div class="sub">You: ${ordinal(myRow.place)} as ${esc(factionInfo(myRow.faction).short)}</div>` : '';
       return `<a class="gitem" href="${link('game', g.key)}"><span class="gno">${esc(g.id)}<small>Game</small></span>
         <span><span class="win">${winLine}</span><div class="sub">${sub}</div>${myLine}<div class="others">${g.rows.map(r => ftok(r.faction, 's')).join('')}</div></span>
-        <span class="when">${esc(fmtDate(g.date))}${g.map ? `<br>${esc(g.map)}` : ''}</span></a>`;
+        <span class="when">${esc(fmtDate(g.date))}${g.days ? `<br>${esc(took(g))}` : ''}${g.map ? `<br>${esc(g.map)}` : ''}</span></a>`;
     }).join('');
-    return head + banner() + filters + (items ? `<div class="glist">${items}</div>` : '<div class="empty"><h2>No games match</h2><p>Try a different player, faction or map.</p></div>');
+    const liveHtml = live.length ? `<h2 class="glabel">In progress</h2><div class="glist">${live.map(liveItem).join('')}</div>${items ? '<h2 class="glabel">Finished</h2>' : ''}` : '';
+    return head + banner() + filters + liveHtml + (items ? `<div class="glist">${items}</div>` : live.length ? '' : '<div class="empty"><h2>No games match</h2><p>Try a different player, faction or map.</p></div>');
   }
 
   function viewGame(id) {
     const g = state.all.find(x => x.key === id);
     const back = `<a class="back" href="#/games">${ICON.back}Games</a>`;
     if (!g) return back + '<div class="empty"><h2>Game not found</h2><p>It may have been renumbered in the sheet.</p></div>';
-    return back + `<header class="lt" style="margin-top:4px"><div><h1>Game ${esc(g.id)}</h1><p class="sub">${esc(fmtDateLong(g.date))}${g.map ? ` on ${esc(g.map)}` : ''}</p></div></header>
+    if (g.live) {
+      const d = dayOf(g);
+      return back + `<header class="lt" style="margin-top:4px"><div><h1>Game ${esc(g.id)}</h1><p class="sub">${g.start ? `Started ${esc(fmtDateLong(g.start))}, now on day ${d}` : 'In progress'}${g.map ? `. Playing on ${esc(g.map)}` : ''}</p></div></header>
+      <div class="card">${g.rows.map(r => `<a class="result" style="grid-template-columns:auto 1fr" href="${link('player', r.player)}">${tok(r.player)}<span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}</span></span></a>`).join('')}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
+      <p class="hint" style="margin:12px 2px">Results appear once the winner and finish date are in the sheet.</p>`;
+    }
+    const when = g.start && g.end && g.days > 0
+      ? `Started ${fmtDateLong(g.start)}, finished ${fmtDateLong(g.end)}${g.start.y !== g.end.y ? ' ' + g.end.y : ''}. Took ${plural(g.days, 'day')}`
+      : fmtDateLong(g.date);
+    return back + `<header class="lt" style="margin-top:4px"><div><h1>Game ${esc(g.id)}</h1><p class="sub">${esc(when)}${g.map ? `${g.days > 0 ? '. Played' : ''} on ${esc(g.map)}` : ''}</p></div></header>
       <div class="card">${gameResults(g)}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
       <button class="btn" data-act="share-game" data-id="${esc(g.key)}">${ICON.share}Share result</button>`;
   }
@@ -606,7 +655,18 @@
       <section class="sec" style="margin-top:0"><h2>${state.year === 'all' ? 'Wins over time' : 'Wins through the season'}</h2><p class="hint">Running total after each game${me() ? '. Your line is the bold one.' : '.'}</p><div class="card padded" style="padding-bottom:4px">${winsChart()}</div></section>
       <section class="sec"><h2>Factions</h2><p class="hint">Win rate, most played first.</p><div class="card">${frows}${unplayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(unplayed.map(f => f.info.name)))}</div>` : ''}</div></section>
       <section class="sec"><h2>Maps</h2><div class="card">${mrows}</div></section>
-      <section class="sec"><h2>How games were won</h2><div class="card padded">${split}</div></section>`;
+      <section class="sec"><h2>How games were won</h2><div class="card padded">${split}</div></section>${gameLength()}`;
+  }
+
+  function gameLength() {
+    const timed = M().games.filter(g => g.days != null);
+    if (!timed.length) return '';
+    const avg = timed.reduce((a, g) => a + g.days, 0) / timed.length;
+    const quick = [...timed].sort((a, b) => a.days - b.days)[0];
+    const long = [...timed].sort((a, b) => b.days - a.days)[0];
+    const kv = (label, g) => `<a class="kv" href="${link('game', g.key)}"><span>${label}</span><span class="val">Game ${esc(g.id)}, ${esc(took(g))}</span></a>`;
+    return `<section class="sec"><h2>Game length</h2><p class="hint">From start to finish date, across ${plural(timed.length, 'game')}.</p><div class="card">
+      <div class="kv"><span>Average</span><span class="val">${fmt1(avg)} days</span></div>${kv('Quickest', quick)}${kv('Longest', long)}</div></section>`;
   }
 
   /* ---------- Recap ---------- */
@@ -643,6 +703,13 @@
 
     const tt = m.winTypeTotals;
     if (tt.points + tt.dominance + tt.coalition) slides.push({ title: 'How games were won', big: String(tt.dominance), label: tt.dominance === 1 ? 'dominance win' : 'dominance wins', accent: '#A7C97A', lines: [`${plural(tt.points, 'game')} won on points`, `${plural(tt.coalition, 'coalition win')}`] });
+
+    const timed = m.games.filter(x => x.days != null);
+    if (timed.some(x => x.days > 0)) {
+      const long = [...timed].sort((a, b) => b.days - a.days)[0];
+      const avg = timed.reduce((a, x) => a + x.days, 0) / timed.length;
+      slides.push({ title: 'Longest game', big: String(long.days), label: `days for game ${long.id}`, accent: '#9FC9D8', lines: [`${fmtDate(long.start)} to ${fmtDate(long.end)}`, long.winners.length ? `Won by ${listAnd(long.winners.map(r => r.player))}` : '', `Average game: ${fmt1(avg)} days`] });
+    }
 
     const busy = [...m.months.entries()].sort((a, b) => b[1] - a[1])[0];
     if (busy) { const [by, bm] = busy[0].split('-').map(Number); slides.push({ title: 'Busiest month', big: MONTHS[bm - 1], word: true, label: `${plural(busy[1], 'game')}${state.year === 'all' ? ` in ${by}` : ''}`, lines: [] }); }
@@ -733,7 +800,7 @@
   function gameSpec(g) {
     return {
       title: `Game ${g.id}`,
-      subtitle: `${fmtDateLong(g.date)}${g.map ? ` on ${g.map}` : ''}`,
+      subtitle: `${dateRange(g)}${g.map ? `${g.days > 0 ? ',' : ''} on ${g.map}` : ''}`,
       rows: g.rows.map(r => ({ name: r.player, letter: r.player.charAt(0).toUpperCase(), colour: colour(r.player), detail: r.faction, right: r.win ? `${WIN_LABEL[r.winType]} win` : r.score != null ? String(r.score) : '–', highlight: r.win })),
       foot: g.notes.join(' ').slice(0, 90) || (g.year ? `Root, ${g.year} season` : 'Root'),
     };
