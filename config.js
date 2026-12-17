@@ -4,8 +4,10 @@ window.LEDGER_CONFIG = {
   // Leave it empty to see the app with sample games.
   csvUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vTvAN-N90w6Em0XZpvgLDEsxwDj3gDk1YPOcE9l7DJKLKdTDBndq84wPPaqRmnSDg/pub?gid=1238481213&single=true&output=csv",
 
-  // Only games dated in this year are counted. Set to null to count every game.
-  season: 2027,
+  // Which season the app opens on. "auto" opens on this year, or the latest year
+  // with games if this year has none yet. Use a year (2027) or "all" to fix it.
+  // Everyone can still switch years with the picker at the top of each screen.
+  defaultSeason: "auto",
 
   // Each player's colour in the app. Anyone not listed gets a colour automatically.
   players: {

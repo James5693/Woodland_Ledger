@@ -28,7 +28,7 @@ Open `config.js` and paste the link between the quotes on the `csvUrl` line:
 csvUrl: "https://docs.google.com/spreadsheets/d/e/....../pub?gid=0&single=true&output=csv",
 ```
 
-You can also change each player's colour there.
+You can also change each player's colour there, and which season the app opens on.
 
 ### 4. Put it on GitHub Pages
 
@@ -60,6 +60,15 @@ Add one row per player to the **Games** tab (the Google Sheets app on your phone
 - Leave the score blank for a dominance winner.
 - Don't rename the Games tab or change its first row.
 
+## Seasons
+
+Keep logging every year's games in the same sheet. The picker at the top of each screen switches between years, plus **All time**.
+
+- The app opens on the current year. If this year has no games yet (say, 1 January), it opens on the latest year that does.
+- Game numbers can restart at 1 each January or keep counting up; either works.
+- A row with no date counts towards the year of the last date above it, so put the date on the first row of each game.
+- To always open on a particular year, or on All time, set `defaultSeason` in `config.js` to `2027` or `"all"`.
+
 New games reach the app within about five minutes, because Google refreshes published sheets every few minutes. Reopen the app, or tap the refresh button on Home.
 
 ## Updating the app
@@ -72,7 +81,7 @@ Replace the files in the repository. Everyone gets the new version the next time
 |---|---|
 | `index.html` | The app's layout and styling |
 | `app.js` | Reads the sheet and works out every stat, badge and recap card |
-| `config.js` | Your settings: the sheet link, season year and player colours |
+| `config.js` | Your settings: the sheet link, which season to open on, and player colours |
 | `demo-data.js` | Sample games, shown only until the sheet link is set |
 | `sw.js` | Lets the app open without a connection |
 | `manifest.webmanifest`, `icons/` | The home-screen name and icon |
@@ -82,7 +91,7 @@ Replace the files in the repository. Everyone gets the new version the next time
 | Badge | How to earn it |
 |---|---|
 | First win | Win a game |
-| Day one | Play in the season's first game |
+| Day one | Play in the season's first game (in All time, the very first game) |
 | Dominator | Win with a dominance card |
 | Better together | Win as part of a coalition |
 | Hat-trick | Win three games in a row |
