@@ -7,6 +7,7 @@
   const CSV_URL = String(CFG.csvUrl || '').trim();
   const DEMO = !CSV_URL;
   const OPEN_ON = /^\d{4}$/.test(String(CFG.defaultSeason ?? '')) ? Number(CFG.defaultSeason) : (CFG.defaultSeason === 'all' ? 'all' : 'auto');
+  const PAPER = CFG.paperCards === true;
   const CONFIG_PLAYERS = Object.keys(CFG.players || {}).map(n => n.trim()).filter(Boolean);
   const STORE = { data: 'woodland-ledger:data:v1', me: 'woodland-ledger:me', asked: 'woodland-ledger:asked-me' };
 
@@ -55,6 +56,7 @@
     share: svg('<path d="M12 3.5v11"/><path d="M8 7.5l4-4 4 4"/><path d="M6 11.5v7a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-7"/>', 2),
     back: svg('<path d="M15 5l-7 7 7 7"/>', 2.2),
     chev: svg('<path d="M9 5l7 7-7 7"/>', 2),
+    compare: svg('<path d="M7 4v16M17 4v16"/><path d="M3 8l4-4 4 4"/><path d="M13 16l4 4 4-4"/>', 1.9),
     person: svg('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/>', 1.9),
     first: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.2 4L17 12H6"/>'),
     founder: svg('<path d="M3 18h18"/><path d="M7 18a5 5 0 0 1 10 0"/><path d="M12 6v3M5.6 10.6l2 2M18.4 10.6l-2 2"/>'),
@@ -212,11 +214,49 @@
     return a.score > b.score ? 'w' : a.score < b.score ? 'l' : 't';
   }
 
+  function trackRecords(p, g, r) {
+    const rec = p.rec;
+    if (r.win) {
+      if (p.streak === 1) p.runStart = g;
+      if (p.streak >= 2 && (!rec.run || p.streak > rec.run.v)) rec.run = { v: p.streak, from: p.runStart, g };
+      if (g.days != null && (!rec.quick || g.days < rec.quick.v)) rec.quick = { v: g.days, g, faction: r.faction };
+      if (r.winType === 'points' && r.score != null) {
+        const others = g.rows.filter(x => !x.win && x.score != null).map(x => x.score);
+        if (others.length) {
+          const margin = r.score - Math.max(...others);
+          if (!rec.margin || margin > rec.margin.v) rec.margin = { v: margin, g, faction: r.faction };
+        }
+      }
+      if (g.date) {
+        const key = `${g.date.y}-${pad(g.date.m)}`;
+        inc(p.monthWins, key);
+        const n = p.monthWins.get(key);
+        if (!rec.month || n > rec.month.v) rec.month = { v: n, key, g };
+      }
+    } else if (r.score != null && (!rec.close || r.score > rec.close.v)) {
+      rec.close = { v: r.score, g, faction: r.faction };
+    }
+  }
+
+  // What each record is called, how it reads, and whether higher or lower wins.
+  const RECORDS = [
+    { id: 'margin', name: 'Biggest win', none: 'No points wins against a score yet', value: x => `Won by ${plural(x.v, 'point')}` },
+    { id: 'quick', name: 'Quickest win', none: 'No wins with start and finish dates yet', lower: true, value: x => (x.v === 0 ? 'Won the same day' : `Won in ${plural(x.v, 'day')}`) },
+    { id: 'run', name: 'Longest winning run', none: 'No back-to-back wins yet', value: x => `${x.v} wins in a row` },
+    { id: 'month', name: 'Best month', none: 'No wins yet', value: x => plural(x.v, 'win') },
+    { id: 'close', name: 'Closest call', none: 'No scored losses yet', value: x => `${plural(x.v, 'point')} without winning` },
+  ];
+  const recordDetail = (id, x) => {
+    if (id === 'month') { const [y, m] = x.key.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; }
+    if (id === 'run') return `${fmtDate(x.from.date)} to ${fmtDate(x.g.date)}, ending with game ${x.g.id}`;
+    return `Game ${x.g.id}, ${fmtDate(x.g.date)}${x.faction ? `, as ${factionInfo(x.faction).short}` : ''}`;
+  };
+
   function analyse(games) {
     games.forEach((g, i) => { g.seq = i + 1; });
     const players = new Map();
     const P = name => {
-      if (!players.has(name)) players.set(name, { name, played: 0, wins: 0, scores: [], fPlays: new Map(), fWins: new Map(), fLast: new Map(), maps: new Set(), winTypes: { points: 0, dominance: 0, coalition: 0 }, results: [], streak: 0, bestStreak: 0, h2h: new Map(), badges: {}, games: [] });
+      if (!players.has(name)) players.set(name, { name, played: 0, wins: 0, scores: [], fPlays: new Map(), fWins: new Map(), fLast: new Map(), maps: new Set(), winTypes: { points: 0, dominance: 0, coalition: 0 }, results: [], streak: 0, bestStreak: 0, h2h: new Map(), badges: {}, games: [], rec: {}, runStart: null, monthWins: new Map() });
       return players.get(name);
     };
     const earn = (p, id, g) => { if (!p.badges[id]) p.badges[id] = { game: g }; };
@@ -233,6 +273,7 @@
           p.wins++; inc(p.fWins, r.faction); p.winTypes[r.winType]++;
           p.streak++; p.bestStreak = Math.max(p.bestStreak, p.streak);
         } else p.streak = 0;
+        trackRecords(p, g, r);
         if (p.wins >= 1) earn(p, 'first', g);
         if (g.seq === 1) earn(p, 'founder', g);
         if (r.winType === 'dominance') earn(p, 'dominance', g);
@@ -300,11 +341,21 @@
     players.forEach(p => Object.entries(p.badges).forEach(([id, e]) => recentBadges.push({ p, id, g: e.game })));
     recentBadges.sort((a, b) => b.g.seq - a.g.seq);
 
-    return { games, players, board, factions, maps, series, winTypeTotals, top, months, recentBadges };
+    const records = RECORDS.map(def => {
+      let best = null;
+      board.forEach(p => {
+        const x = p.rec[def.id];
+        if (!x) return;
+        const better = !best || (def.lower ? x.v < best.x.v : x.v > best.x.v) || (x.v === best.x.v && x.g.seq < best.x.g.seq);
+        if (better) best = { p, x };
+      });
+      return { def, best };
+    });
+    return { games, players, board, factions, maps, series, winTypeTotals, top, months, recentBadges, records };
   }
 
   /* ---------- State ---------- */
-  const state = { all: [], live: [], years: [], year: null, colours: new Map(), model: null, source: null, at: 0, error: null, loading: false, filters: { player: '', faction: '', map: '' }, intro: true, scroll: {}, lastHash: '' };
+  const state = { all: [], live: [], years: [], year: null, colours: new Map(), model: null, source: null, at: 0, error: null, loading: false, filters: { player: '', faction: '', map: '' }, intro: true, scroll: {}, lastHash: '', open: new Set() };
   const M = () => state.model;
   const me = () => { const n = store.get(STORE.me); return n && state.colours.has(n) ? n : null; };
   const colour = n => state.colours.get(n) || '#9CA3A0';
@@ -521,6 +572,11 @@
     return `<section class="sec"><h2>Latest badges</h2><div class="card">${list.map(x => { const b = BADGES.find(y => y.id === x.id); return `<a class="badge-row" href="${link('player', x.p.name)}"><span class="ic">${ICON[b.id]}</span><span style="flex:1"><b>${esc(x.p.name)}</b>: ${esc(b.name)}<br><span class="meta">${esc(b.desc)}, game ${esc(x.g.id)}</span></span>${tok(x.p.name, 's')}</a>`; }).join('')}</div></section>`;
   }
 
+  function recordRow(def, x, holder) {
+    const inner = `<span class="rec-l"><span class="rec-n">${esc(def.name)}</span><b>${x ? esc(def.value(x)) : '–'}</b><span class="rec-d">${x ? esc(recordDetail(def.id, x)) : esc(def.none)}</span></span>${holder ? `<span class="rec-h">${tok(holder, 's')}<span>${esc(holder)}${esc(you(holder))}</span></span>` : ''}`;
+    return x && def.id !== 'month' ? `<a class="rec" href="${link('game', x.g.key)}">${inner}</a>` : `<div class="rec">${inner}</div>`;
+  }
+
   /* ---------- Players ---------- */
   function viewPlayer(name) {
     const m = M();
@@ -542,11 +598,25 @@
     const badges = BADGES.map(b => { const e = p.badges[b.id];
       return `<div class="badge${e ? '' : ' locked'}"><span class="ic">${ICON[b.id]}</span><span><b>${esc(b.name)}</b><span>${e ? `Game ${esc(e.game.id)}, ${esc(fmtDate(e.game.date))}` : esc(b.desc)}</span></span></div>`; }).join('');
 
+    // A folded section: its title and a one-line summary show until it's tapped open.
+    const fold = (key, title, tease, body) => `<details class="fold" data-fold="${key}"${state.open.has(key) ? ' open' : ''}><summary><span><h2>${title}</h2><span class="tease">${esc(tease)}</span></span>${ICON.chev}</summary><div class="fold-body">${body}</div></details>`;
+    const bestRival = m.board.filter(x => x.name !== chosen).map(x => ({ x, h: p.h2h.get(x.name) || { w: 0, l: 0, t: 0 } })).filter(o => o.h.w + o.h.l + o.h.t).sort((a, b) => (b.h.w - b.h.l) - (a.h.w - a.h.l))[0];
+    const rivalTease = bestRival ? `Best record: ${bestRival.h.w}–${bestRival.h.l} against ${bestRival.x.name}` : 'No games together yet';
+    const latestBadge = Object.entries(p.badges).sort((a, b) => b[1].game.seq - a[1].game.seq)[0];
+    const badgeTease = `${p.badgeCount} of ${BADGES.length} earned${latestBadge ? `. Latest: ${BADGES.find(b => b.id === latestBadge[0]).name}` : ''}`;
+    const lastGame = p.games[p.games.length - 1];
+    const lastRow = lastGame && lastGame.rows.find(x => x.player === chosen);
+    const recentTease = lastRow ? `Last: ${lastRow.win ? 'won' : ordinal(lastRow.place)} as ${factionInfo(lastRow.faction).short}, game ${lastGame.id}` : '';
+    const others = m.board.map(x => x.name).filter(n => n !== chosen);
+    const compareWith = me() && me() !== chosen && m.players.has(me()) ? me() : others[0];
+    const swipeHint = !store.get('woodland-ledger:swiped') && m.board.length > 1 ? '<p class="hint" style="margin:6px 2px 0">Swipe left or right to see the next player.</p>' : '';
+
     const recent = p.games.slice(-6).reverse().map(g => { const r = g.rows.find(x => x.player === chosen);
       return `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${ftok(r.faction)}<span><span class="nm">${esc(r.faction)}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}</span></span></span>${resultLabel(r)}</a></li>`; }).join('');
 
-    return head + banner() + picker + `
-      <div class="phead">${tok(chosen, 'xl')}<div><h1>${esc(chosen)}</h1><p>${ordinal(p.rank)} place, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p></div></div>
+    return head + banner() + picker + swipeHint + `<div id="swipe">
+      <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${ordinal(p.rank)} place, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>
+        ${compareWith ? `<a class="pill cmp-btn" href="#/compare/${encodeURIComponent(chosen)}/${encodeURIComponent(compareWith)}">${ICON.compare}Compare</a>` : ''}</div></div>
       <div class="tiles"><div class="tile"><b>${pct(p.wins, p.played)}%</b><span>Win rate</span></div><div class="tile"><b>${fmt1(p.avgScore)}</b><span>Average score</span></div><div class="tile"><b>${p.bestStreak}</b><span>Best run of wins</span></div></div>
       <section class="sec"><div class="card">
         <div class="kv"><span>Last five games</span><span class="val">${formDots(p.form)}</span></div>
@@ -554,10 +624,73 @@
         <div class="kv"><span>Most wins as</span><span class="val">${p.bestFaction ? `${ftok(p.bestFaction.faction, 's')}${esc(p.bestFaction.faction)}` : '–'}</span></div>
         <div class="kv"><span>How they win</span><span class="val types">${WIN_TYPES.map(([k, l]) => `<span class="pill">${l} ${p.winTypes[k]}</span>`).join('')}</span></div>
       </div></section>
-      <section class="sec"><h2>Factions</h2><p class="hint">${known} of 13 played. A gold ring means they've won with it.</p><div class="card"><div class="fgrid">${grid}</div></div></section>
-      ${rivals ? `<section class="sec"><h2>Head to head</h2><p class="hint">Who finished higher in games they both played.</p><div class="card">${rivals}</div></section>` : ''}
-      <section class="sec"><h2>Badges</h2><p class="hint">${p.badgeCount} of ${BADGES.length} earned.</p><div class="badges">${badges}</div></section>
-      <section class="sec"><h2>Recent games</h2><div class="card"><ul class="rows">${recent}</ul></div></section>`;
+      <section class="sec"><h2>Personal records</h2><p class="hint">${state.year === 'all' ? 'Across every season.' : `In ${esc(state.year)}.`} Tap one to see the game.</p><div class="card">${RECORDS.map(def => recordRow(def, p.rec[def.id])).join('')}</div></section>
+      ${fold('factions', 'Factions', `${known} of 13 played`, `<p class="hint" style="margin:0 2px 10px">A gold ring means they've won with it.</p><div class="card"><div class="fgrid">${grid}</div></div>`)}
+      ${rivals ? fold('h2h', 'Head to head', rivalTease, `<p class="hint" style="margin:0 2px 10px">Who finished higher in games they both played.</p><div class="card">${rivals}</div>`) : ''}
+      ${fold('badges', 'Badges', badgeTease, `<div class="badges">${badges}</div>`)}
+      ${fold('recent', 'Recent games', recentTease, `<div class="card"><ul class="rows">${recent}</ul></div>`)}
+      </div>`;
+  }
+
+  /* ---------- Compare ---------- */
+  function viewCompare(a, b) {
+    const m = M();
+    const back = `<a class="back" href="${link('player', a || '')}">${ICON.back}Players</a>`;
+    const head = back + `<header class="lt" style="margin-top:4px"><div><h1>Compare</h1>${state.all.length ? `<p class="sub">${yearPicker()}</p>` : ''}</div></header>`;
+    if (!m || m.board.length < 2) return head + banner() + '<div class="empty"><h2>Not enough players yet</h2><p>Comparing needs two people with games this season.</p></div>';
+    const names = m.board.map(p => p.name);
+    if (!names.includes(a)) a = me() && names.includes(me()) ? me() : names[0];
+    if (!names.includes(b) || b === a) b = names.find(n => n !== a);
+    const A = m.players.get(a), B = m.players.get(b);
+    const pickerFor = (side, cur, other) => `<select class="chip" data-cmp="${side}" aria-label="${side === 'a' ? 'First' : 'Second'} player">${names.filter(n => n !== other).map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}${esc(you(n))}</option>`).join('')}</select>`;
+
+    // Each row: label, how to show it, and which way is better (1 higher, -1 lower, 0 neither).
+    const recV = (p, id) => (p.rec[id] ? p.rec[id].v : null);
+    const rows = [
+      ['Wins', p => p.wins, 1],
+      ['Games', p => p.played, 0],
+      ['Win rate', p => (p.played ? p.wins / p.played : null), 1, v => `${Math.round(v * 100)}%`],
+      ['Average score', p => p.avgScore, 1, fmt1],
+      ['Best run of wins', p => p.bestStreak, 1],
+      ['Badges', p => p.badgeCount, 1],
+      ['Factions tried', p => FACTIONS.filter(f => p.fPlays.has(f.name)).length, 1],
+      ['Biggest win', p => recV(p, 'margin'), 1, v => `+${v}`],
+      ['Quickest win', p => recV(p, 'quick'), -1, v => (v === 0 ? 'Same day' : plural(v, 'day'))],
+      ['Best month', p => recV(p, 'month'), 1, v => plural(v, 'win')],
+      ['Closest call', p => recV(p, 'close'), 1],
+    ];
+    const cell = (v, show, cls) => `<b class="${cls}">${v == null ? '–' : esc(show ? show(v) : v)}</b>`;
+    const statRows = rows.map(([label, get, dir, show]) => {
+      const va = get(A), vb = get(B);
+      const aBest = dir && va != null && (vb == null || (dir > 0 ? va > vb : va < vb));
+      const bBest = dir && vb != null && (va == null || (dir > 0 ? vb > va : vb < va));
+      return `<div class="cmp-row">${cell(va, show, aBest ? 'best' : '')}<span>${label}</span>${cell(vb, show, bBest ? 'best' : '')}</div>`;
+    }).join('');
+    const textRow = (label, fa, fb) => `<div class="cmp-row"><b class="txt">${fa ? `${ftok(fa, 's')} ${esc(factionInfo(fa).short)}` : '–'}</b><span>${label}</span><b class="txt">${fb ? `${esc(factionInfo(fb).short)} ${ftok(fb, 's')}` : '–'}</b></div>`;
+
+    // Games they both played, and who finished higher
+    const together = m.games.filter(g => g.rows.some(r => r.player === a) && g.rows.some(r => r.player === b));
+    const h = A.h2h.get(b) || { w: 0, l: 0, t: 0 };
+    const tot = h.w + h.l + h.t;
+    const meetings = together.slice(-8).reverse().map(g => {
+      const ra = g.rows.find(r => r.player === a), rb = g.rows.find(r => r.player === b);
+      const res = beats(ra, rb);
+      const side = (r, won) => `<span class="cmp-meet ${won ? 'won' : ''}">${ftok(r.faction, 's')}${r.win ? 'Won' : ordinal(r.place)}</span>`;
+      return `<a class="cmp-row" href="${link('game', g.key)}">${side(ra, res === 'w')}<span>Game ${esc(g.id)}<br><small>${esc(fmtDate(g.date))}</small></span>${side(rb, res === 'l')}</a>`;
+    }).join('');
+
+    return head + banner() + `
+      <div class="cmp-head">
+        <div class="cmp-side">${tok(a, 'l')}${pickerFor('a', a, b)}</div>
+        <span class="cmp-vs">vs</span>
+        <div class="cmp-side">${tok(b, 'l')}${pickerFor('b', b, a)}</div>
+      </div>
+      <section class="sec"><h2>Against each other</h2><div class="card padded">
+        <div class="cmp-score"><b style="color:${colour(a)}">${h.w}</b><span>${tot ? `${plural(together.length, 'game')} together${h.t ? `, ${h.t} level` : ''}` : 'No games together yet'}</span><b style="color:${colour(b)}">${h.l}</b></div>
+        ${tot ? `<div class="bar" style="height:10px;margin-top:10px" role="img" aria-label="${esc(a)} ahead ${h.w} times, ${esc(b)} ahead ${h.l} times"><i style="width:${(100 * h.w) / tot}%;background:${colour(a)}"></i><i class="t" style="width:${(100 * h.t) / tot}%"></i><i style="width:${(100 * h.l) / tot}%;background:${colour(b)}"></i></div>` : ''}
+      </div></section>
+      <section class="sec"><h2>Side by side</h2><p class="hint">The better figure of each pair is in gold.</p><div class="card">${statRows}${textRow('Favourite faction', A.favourite && A.favourite.faction, B.favourite && B.favourite.faction)}${textRow('Most wins as', A.bestFaction && A.bestFaction.faction, B.bestFaction && B.bestFaction.faction)}</div></section>
+      ${meetings ? `<section class="sec"><h2>Recent meetings</h2><p class="hint">Who finished higher, most recent first.</p><div class="card">${meetings}</div></section>` : ''}`;
   }
 
   /* ---------- Games ---------- */
@@ -658,6 +791,7 @@
       <section class="sec" style="margin-top:0"><h2>${state.year === 'all' ? 'Wins over time' : 'Wins through the season'}</h2><p class="hint">Running total after each game${me() ? '. Your line is the bold one.' : '.'}</p><div class="card padded" style="padding-bottom:4px">${winsChart()}</div></section>
       <section class="sec"><h2>Factions</h2><p class="hint">Win rate, most played first.</p><div class="card">${frows}${unplayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(unplayed.map(f => f.info.name)))}</div>` : ''}</div></section>
       <section class="sec"><h2>Maps</h2><div class="card">${mrows}</div></section>
+      <section class="sec"><h2>Records</h2><p class="hint">Who holds each one${state.year === 'all' ? ' across every season' : ''}. A tie stays with whoever set it first.</p><div class="card">${m.records.map(({ def, best }) => recordRow(def, best && best.x, best && best.p.name)).join('')}</div></section>
       <section class="sec"><h2>How games were won</h2><div class="card padded">${split}</div></section>${gameLength()}`;
   }
 
@@ -728,7 +862,7 @@
     if (!m || !m.games.length) return head + banner() + emptyState();
     const slides = recapSlides();
     state.slides = slides;
-    const html = slides.map((s, i) => `<article class="slide" style="--accent:${s.accent || 'var(--lantern)'}" aria-label="${esc(s.title)}">
+    const html = slides.map((s, i) => `<article class="slide${PAPER ? ' paper' : ''}" style="--accent:${s.accent || 'var(--lantern)'}" aria-label="${esc(s.title)}">
       <h3>${esc(s.title)}</h3>${s.player ? tok(s.player, 'l') : s.faction ? `<span style="margin-top:18px">${ftok(s.faction, 'l')}</span>` : ''}
       <div class="big${s.word ? ' word' : ''}">${esc(s.big)}</div><p class="lab">${esc(s.label)}</p>
       ${s.lines.length ? `<ul>${s.lines.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -747,56 +881,95 @@
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
+  // Two looks for share pictures: the app's forest night, or paper and ink.
+  const LOOKS = {
+    forest: { bg: ['#2B4C34', '#1A2F23', '#0F1B14'], ink: '#F0F2E8', ink2: 'rgba(240,242,232,.66)', ink3: 'rgba(240,242,232,.5)', line: 'rgba(240,242,232,.14)',
+      motif: 'rgba(240,242,232,.10)', clearing: 'rgba(240,242,232,.07)', hi: 'rgba(242,184,75,.16)', hiInk: '#F2B84B', discInk: '#18261C', discRing: null, glow: 0x55 },
+    paper: { bg: ['#F3EAD3', '#EADDBF', '#DECDA8'], ink: '#2B2419', ink2: 'rgba(43,36,25,.68)', ink3: 'rgba(43,36,25,.5)', line: 'rgba(43,36,25,.24)',
+      motif: 'rgba(43,36,25,.13)', clearing: 'rgba(43,36,25,.06)', hi: 'rgba(176,122,34,.15)', hiInk: '#7E5110', discInk: '#22190E', discRing: 'rgba(43,36,25,.55)', glow: 0x2a },
+  };
+  // Darkens a colour towards the ink, so faction and player colours read on paper.
+  const inkMix = (hex, amount) => {
+    const h = hex.replace('#', ''); const n = h.length === 3 ? h.split('').map(c => c + c).join('') : h.slice(0, 6);
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(n.slice(i, i + 2), 16));
+    const t = [43, 36, 25];
+    return '#' + [r, g, b].map((v, i) => Math.round(v * (1 - amount) + t[i] * amount).toString(16).padStart(2, '0')).join('');
+  };
+  function paperGrain(x, W, H) {
+    // Speckle and fibres, drawn once onto a tile and repeated.
+    const tile = document.createElement('canvas'); tile.width = tile.height = 256;
+    const t = tile.getContext('2d');
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 2600; i++) { t.fillStyle = `rgba(70,52,28,${0.03 + rnd() * 0.07})`; t.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 1.6, 1 + rnd() * 1.6); }
+    t.lineWidth = 0.8;
+    for (let i = 0; i < 70; i++) { const a = rnd() * Math.PI, l = 6 + rnd() * 16, px = rnd() * 256, py = rnd() * 256; t.strokeStyle = `rgba(90,68,38,${0.05 + rnd() * 0.07})`; t.beginPath(); t.moveTo(px, py); t.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); t.stroke(); }
+    x.fillStyle = x.createPattern(tile, 'repeat'); x.fillRect(0, 0, W, H);
+    const edge = x.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.78);
+    edge.addColorStop(0, 'rgba(120,88,40,0)'); edge.addColorStop(1, 'rgba(120,88,40,.22)');
+    x.fillStyle = edge; x.fillRect(0, 0, W, H);
+  }
+
   function paintCard(spec) {
+    const L = PAPER ? LOOKS.paper : LOOKS.forest;
     const W = 1080, H = 1350, c = document.createElement('canvas');
     c.width = W; c.height = H;
     const x = c.getContext('2d');
     const bg = x.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#2B4C34'); bg.addColorStop(0.5, '#1A2F23'); bg.addColorStop(1, '#0F1B14');
+    bg.addColorStop(0, L.bg[0]); bg.addColorStop(0.5, L.bg[1]); bg.addColorStop(1, L.bg[2]);
     x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    const accent = spec.accent || '#F2B84B';
     const glow = x.createRadialGradient(W * 0.85, 0, 0, W * 0.85, 0, 900);
-    glow.addColorStop(0, (spec.accent || '#F2B84B') + '55'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    glow.addColorStop(0, accent + L.glow.toString(16)); glow.addColorStop(1, 'rgba(0,0,0,0)');
     x.fillStyle = glow; x.fillRect(0, 0, W, H);
+    if (PAPER) {
+      paperGrain(x, W, H);
+      x.strokeStyle = L.line; x.lineWidth = 2; x.strokeRect(44, 44, W - 88, H - 88);
+      x.lineWidth = 1; x.strokeRect(54, 54, W - 108, H - 108);
+    }
     // Faint clearings and paths
     const pts = [[880, 1060], [1000, 1220], [760, 1250], [960, 900]];
-    x.strokeStyle = 'rgba(240,242,232,.10)'; x.lineWidth = 4; x.setLineDash([10, 18]);
+    x.strokeStyle = L.motif; x.lineWidth = 4; x.setLineDash([10, 18]);
     x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(p => x.lineTo(p[0], p[1])); x.stroke(); x.setLineDash([]);
-    pts.forEach(([px, py], i) => { x.beginPath(); x.arc(px, py, i ? 22 : 36, 0, Math.PI * 2); x.fillStyle = 'rgba(240,242,232,.07)'; x.fill(); });
+    pts.forEach(([px, py], i) => { x.beginPath(); x.arc(px, py, i ? 22 : 36, 0, Math.PI * 2); x.fillStyle = L.clearing; x.fill(); if (PAPER) { x.strokeStyle = L.motif; x.lineWidth = 2; x.stroke(); } });
 
     x.textBaseline = 'alphabetic'; x.textAlign = 'left';
-    x.fillStyle = 'rgba(240,242,232,.62)'; x.font = `600 34px ${C_SANS}`; x.fillText('Woodland Ledger', 84, 120);
-    x.fillStyle = '#F0F2E8'; fitFont(x, spec.title, 600, 84, C_SERIF, W - 168); x.fillText(spec.title, 84, 225);
-    if (spec.subtitle) { x.fillStyle = 'rgba(240,242,232,.66)'; fitFont(x, spec.subtitle, 400, 40, C_SANS, W - 168); x.fillText(spec.subtitle, 84, 290); }
+    x.fillStyle = L.ink3; x.font = `${PAPER ? 'italic 500' : '600'} 34px ${PAPER ? C_SERIF : C_SANS}`; x.fillText('Woodland Ledger', 84, 120);
+    x.fillStyle = L.ink; fitFont(x, spec.title, 600, 84, C_SERIF, W - 168); x.fillText(spec.title, 84, 225);
+    if (spec.subtitle) { x.fillStyle = L.ink2; fitFont(x, spec.subtitle, 400, 40, C_SANS, W - 168); x.fillText(spec.subtitle, 84, 290); }
+    if (PAPER) { x.strokeStyle = L.line; x.lineWidth = 2; x.beginPath(); x.moveTo(84, 330); x.lineTo(W - 84, 330); x.stroke(); }
 
     let y = 380;
     const disc = (cx, cy, r, colour, letter) => {
       x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = colour; x.fill();
-      x.fillStyle = '#18261C'; x.font = `650 ${Math.round(r * 0.9)}px ${C_SERIF}`; x.textAlign = 'center'; x.fillText(letter, cx, cy + r * 0.32); x.textAlign = 'left';
+      if (L.discRing) { x.strokeStyle = L.discRing; x.lineWidth = 3; x.stroke(); }
+      x.fillStyle = L.discInk; x.font = `650 ${Math.round(r * 0.9)}px ${C_SERIF}`; x.textAlign = 'center'; x.fillText(letter, cx, cy + r * 0.32); x.textAlign = 'left';
     };
     if (spec.big) {
       y = 470;
-      x.fillStyle = spec.accent || '#F2B84B';
+      x.fillStyle = PAPER ? inkMix(accent, 0.45) : accent;
       const size = fitFont(x, spec.big, 600, spec.word ? 150 : 230, C_SERIF, W - 168);
       y += Math.round(size * 0.55);
       x.fillText(spec.big, 84, y);
-      x.fillStyle = '#F0F2E8'; fitFont(x, spec.label || '', 400, 48, C_SANS, W - 168); x.fillText(spec.label || '', 84, y + 80);
+      x.fillStyle = L.ink; fitFont(x, spec.label || '', 400, 48, C_SANS, W - 168); x.fillText(spec.label || '', 84, y + 80);
       y += 170;
       (spec.lines || []).forEach(line => {
-        x.strokeStyle = 'rgba(240,242,232,.14)'; x.lineWidth = 2; x.beginPath(); x.moveTo(84, y); x.lineTo(W - 84, y); x.stroke();
-        x.fillStyle = 'rgba(240,242,232,.72)'; fitFont(x, line, 400, 38, C_SANS, W - 168); x.fillText(line, 84, y + 58); y += 92;
+        x.strokeStyle = L.line; x.lineWidth = 2;
+        if (PAPER) x.setLineDash([6, 8]);
+        x.beginPath(); x.moveTo(84, y); x.lineTo(W - 84, y); x.stroke(); x.setLineDash([]);
+        x.fillStyle = L.ink2; fitFont(x, line, 400, 38, C_SANS, W - 168); x.fillText(line, 84, y + 58); y += 92;
       });
     }
     (spec.rows || []).forEach(r => {
       const h = 140;
-      if (r.highlight) { roundRect(x, 60, y, W - 120, h - 14, 32); x.fillStyle = 'rgba(242,184,75,.16)'; x.fill(); }
+      if (r.highlight) { roundRect(x, 60, y, W - 120, h - 14, 32); x.fillStyle = L.hi; x.fill(); }
       disc(140, y + (h - 14) / 2, 46, r.colour, r.letter);
-      x.fillStyle = r.highlight ? '#F2B84B' : '#F0F2E8'; fitFont(x, r.name, 600, 52, C_SERIF, 520); x.fillText(r.name, 214, y + 60);
-      x.fillStyle = 'rgba(240,242,232,.66)'; fitFont(x, r.detail, 400, 34, C_SANS, 520); x.fillText(r.detail, 214, y + 104);
-      x.textAlign = 'right'; x.fillStyle = r.highlight ? '#F2B84B' : '#F0F2E8';
+      x.fillStyle = r.highlight ? L.hiInk : L.ink; fitFont(x, r.name, 600, 52, C_SERIF, 520); x.fillText(r.name, 214, y + 60);
+      x.fillStyle = L.ink2; fitFont(x, r.detail, 400, 34, C_SANS, 520); x.fillText(r.detail, 214, y + 104);
+      x.textAlign = 'right'; x.fillStyle = r.highlight ? L.hiInk : L.ink;
       x.font = `600 ${r.highlight ? 40 : 56}px ${r.highlight ? C_SANS : C_SERIF}`; x.fillText(r.right, W - 96, y + 80); x.textAlign = 'left';
       y += h;
     });
-    if (spec.foot) { x.fillStyle = 'rgba(240,242,232,.5)'; fitFont(x, spec.foot, 400, 32, C_SANS, W - 168); x.fillText(spec.foot, 84, H - 84); }
+    if (spec.foot) { x.fillStyle = L.ink3; fitFont(x, spec.foot, 400, 32, C_SANS, W - 168); x.fillText(spec.foot, 84, H - 84); }
     return c;
   }
 
@@ -862,21 +1035,24 @@
     const [route, ...rest] = h.split('/');
     let arg = null;
     try { arg = rest.length ? decodeURIComponent(rest.join('/')) : null; } catch { arg = null; }
-    return { route: route || 'home', arg };
+    const args = rest.map(x => { try { return decodeURIComponent(x); } catch { return ''; } });
+    return { route: route || 'home', arg, args };
   }
 
   function render() {
-    const { route, arg } = parseHash();
-    const tab = { home: 'home', players: 'players', player: 'players', games: 'games', game: 'games', stats: 'stats', recap: 'recap' }[route] || 'home';
+    const { route, arg, args } = parseHash();
+    const tab = { home: 'home', players: 'players', player: 'players', compare: 'players', games: 'games', game: 'games', stats: 'stats', recap: 'recap' }[route] || 'home';
     let html;
     if (route === 'players') html = viewPlayer(null);
     else if (route === 'player') html = viewPlayer(arg);
+    else if (route === 'compare') html = viewCompare(args[0], args[1]);
     else if (route === 'games') html = viewGames();
     else if (route === 'game') html = viewGame(arg);
     else if (route === 'stats') html = viewStats();
     else if (route === 'recap') html = viewRecap();
     else html = viewHome();
     view.innerHTML = html;
+    if (state.enter) { const el = document.getElementById('swipe'); if (el) el.classList.add(state.enter); state.enter = null; }
     document.querySelectorAll('.tab').forEach(a => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (state.model && state.model.games.length) state.intro = false;
     const deck = document.getElementById('deck');
@@ -894,6 +1070,55 @@
     const u = document.getElementById('updated');
     if (u) u.textContent = updatedText();
   }
+
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!d.matches || !d.matches('details[data-fold]')) return;
+    if (d.open) state.open.add(d.dataset.fold); else state.open.delete(d.dataset.fold);
+  }, true);
+
+  /* ---------- Swiping between players ---------- */
+  function neighbour(step) {
+    const { route, arg } = parseHash();
+    const m = M();
+    if (!m || (route !== 'player' && route !== 'players') || m.board.length < 2) return null;
+    const names = m.board.map(p => p.name);
+    const cur = arg && names.includes(arg) ? arg : (me() && names.includes(me()) ? me() : names[0]);
+    return names[(names.indexOf(cur) + step + names.length) % names.length];
+  }
+  function goToPlayer(step) {
+    const next = neighbour(step);
+    if (!next) return;
+    store.set('woodland-ledger:swiped', '1');
+    state.enter = matchMedia('(prefers-reduced-motion: reduce)').matches ? null : (step > 0 ? 'in-right' : 'in-left');
+    location.replace(link('player', next));
+  }
+  let touch = null;
+  view.addEventListener('touchstart', e => {
+    const { route } = parseHash();
+    if ((route !== 'player' && route !== 'players') || e.touches.length !== 1 || e.target.closest('.filters, .fgrid, select')) { touch = null; return; }
+    touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, lock: null };
+  }, { passive: true });
+  view.addEventListener('touchmove', e => {
+    if (!touch) return;
+    touch.dx = e.touches[0].clientX - touch.x;
+    const dy = e.touches[0].clientY - touch.y;
+    if (touch.lock == null && (Math.abs(touch.dx) > 10 || Math.abs(dy) > 10)) touch.lock = Math.abs(touch.dx) > Math.abs(dy) * 1.4 ? 'x' : 'y';
+    const el = document.getElementById('swipe');
+    if (touch.lock === 'x' && el) { el.style.transform = `translateX(${touch.dx * 0.35}px)`; el.style.opacity = String(1 - Math.min(0.35, Math.abs(touch.dx) / 600)); }
+  }, { passive: true });
+  view.addEventListener('touchend', () => {
+    if (!touch) return;
+    const el = document.getElementById('swipe');
+    if (el) { el.style.transform = ''; el.style.opacity = ''; }
+    if (touch.lock === 'x' && Math.abs(touch.dx) > 70) goToPlayer(touch.dx < 0 ? 1 : -1);
+    touch = null;
+  });
+  document.addEventListener('keydown', e => {
+    if (e.target.closest && e.target.closest('input, select, textarea')) return;
+    if (e.key === 'ArrowRight') goToPlayer(1);
+    if (e.key === 'ArrowLeft') goToPlayer(-1);
+  });
 
   const closeSheets = () => document.querySelectorAll('.sheet').forEach(el => el.remove());
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); });
@@ -926,6 +1151,13 @@
   });
 
   document.addEventListener('change', e => {
+    if (e.target.matches('[data-cmp]')) {
+      const { args } = parseHash();
+      const pair = [args[0], args[1]];
+      pair[e.target.dataset.cmp === 'a' ? 0 : 1] = e.target.value;
+      location.replace(`#/compare/${encodeURIComponent(pair[0])}/${encodeURIComponent(pair[1])}`);
+      return;
+    }
     if (e.target.matches('[data-year]')) {
       state.year = e.target.value === 'all' ? 'all' : Number(e.target.value);
       applyYear(); render(); window.scrollTo(0, 0);
