@@ -262,7 +262,12 @@
       const player = get('player'), id = get('game');
       if (!player || !id) continue;
       const res = get('result').toLowerCase();
-      const win = /^(won|win|winner|yes|true|1)\b/.test(res);
+      // A finishing place in the Result column, like "3rd" or "3", sets that row's place without a score.
+      // "1st" is a win; a plain "1" already meant won.
+      const placeM = res.match(/^(\d+)\s*(st|nd|rd|th)?(\s*place)?$/);
+      const placeNum = placeM && (placeM[2] || placeM[1] !== '1') ? parseInt(placeM[1], 10) : null;
+      const win = placeNum === 1 || /^(won|win|winner|yes|true|1)\b/.test(res);
+      const fixed = placeNum && placeNum > 1 ? placeNum : null;
       const winType = !win ? null : res.includes('dominance') ? 'dominance' : res.includes('coalition') ? 'coalition' : 'points';
       const scoreNum = parseFloat(get('score').replace(/[^\d.-]/g, ''));
       // A row with no date belongs to the year of the last date above it, so game numbers can restart each year.
@@ -279,7 +284,9 @@
       if (get('notes')) g.notes.push(get('notes'));
       const hidden = isHidden(player);
       if (!hidden && g.rows.some(x => x.player === player)) continue;
-      g.rows.push({ player, hidden, faction: factionInfo(get('faction')).name, win, winType, score: Number.isFinite(scoreNum) ? scoreNum : null });
+      // A hidden player is only a name and a place: their faction is never kept, and their score only orders the
+      // table when no place is given.
+      g.rows.push({ player, hidden, faction: hidden ? '' : factionInfo(get('faction')).name, win, winType, fixed, score: Number.isFinite(scoreNum) ? scoreNum : null });
     }
     const games = [...byKey.values()];
     games.forEach(g => {
@@ -289,9 +296,17 @@
     const when = g => (g.date ? g.date.t : g.after ? g.after.t + 1 : Infinity);
     games.sort((a, b) => (when(a) - when(b)) || ((a.num || 0) - (b.num || 0)) || a.id.localeCompare(b.id));
     games.forEach(g => {
-      g.rows.sort((a, b) => (b.win - a.win) || ((b.score ?? -1) - (a.score ?? -1)) || a.player.localeCompare(b.player));
+      // Winners first, then by score; rows with a set place go in at that place, after any winners.
+      const free = g.rows.filter(r => !r.fixed).sort((a, b) => (b.win - a.win) || ((b.score ?? -1) - (a.score ?? -1)) || a.player.localeCompare(b.player));
+      const set = g.rows.filter(r => r.fixed).sort((a, b) => a.fixed - b.fixed);
+      const ordered = [];
+      while (free.length || set.length) {
+        const slotFree = set.length && set[0].fixed <= ordered.length + 1 && !(free[0] && free[0].win);
+        ordered.push(slotFree || !free.length ? set.shift() : free.shift());
+      }
+      g.rows = ordered;
       let place = 0, prev;
-      g.rows.forEach((r, j) => { const key = r.win ? 'W' : (r.score ?? 'none'); if (key !== prev) place = j + 1; prev = key; r.place = place; });
+      g.rows.forEach((r, j) => { const key = finishKey(r); if (key !== prev) place = j + 1; prev = key; r.place = place; });
       g.winners = g.rows.filter(r => r.win);
       g.winType = g.winners[0] ? g.winners[0].winType : null;
       // No winner and no finish date yet: the game is still being played.
@@ -318,7 +333,10 @@
     return lo + ((hi - lo) * (players - place)) / (players - 1);
   }
   // Players who finish level (a coalition win, or the same score) share the points for the places they cover.
-  const finishKey = r => (r.win ? 'W' : (r.score ?? 'none'));
+  const finishKey = r => (r.win ? 'W' : r.fixed ? `F${r.fixed}:${r.player}` : (r.score ?? 'none'));
+  // Second place to a single winner, if their score is known and they're shown. Unknown otherwise, so a margin
+  // is never measured against someone who finished lower.
+  const runnerUp = g => { const r = g.rows.find(x => !x.win); return r && r.score != null && !r.hidden ? r : null; };
   function awardPoints(g) {
     g.rows.forEach(r => { r.points = null; });
     const n = g.rows.length;
@@ -356,6 +374,7 @@
     if (a.win && !b.win) return 'w';
     if (!a.win && b.win) return 'l';
     if (a.win && b.win) return 't';
+    if (a.fixed || b.fixed) return a.place < b.place ? 'w' : a.place > b.place ? 'l' : 't';
     if (a.score == null || b.score == null) return null;
     return a.score > b.score ? 'w' : a.score < b.score ? 'l' : 't';
   }
@@ -367,9 +386,9 @@
       if (p.streak >= 2 && (!rec.run || p.streak > rec.run.v)) rec.run = { v: p.streak, from: p.runStart, g };
       if (g.days != null && (!rec.quick || g.days < rec.quick.v)) rec.quick = { v: g.days, g, faction: r.faction };
       if (r.winType === 'points' && r.score != null) {
-        const others = g.rows.filter(x => !x.win && x.score != null).map(x => x.score);
-        if (others.length) {
-          const margin = r.score - Math.max(...others);
+        const ru = runnerUp(g);
+        if (ru) {
+          const margin = r.score - ru.score;
           if (!rec.margin || margin > rec.margin.v) rec.margin = { v: margin, g, faction: r.faction };
         }
       }
@@ -453,8 +472,8 @@
       const before = standingsNow();
       const lastPlace = Math.max(...g.rows.map(r => r.place || 0));
       const pointsWin = g.winners.length === 1 && g.winners[0].winType === 'points' && g.winners[0].score != null ? g.winners[0] : null;
-      const runnerScore = pointsWin ? Math.max(-Infinity, ...g.rows.filter(r => r !== pointsWin && r.score != null).map(r => r.score)) : null;
-      const margin = pointsWin && Number.isFinite(runnerScore) ? pointsWin.score - runnerScore : null;
+      const ru = pointsWin ? runnerUp(g) : null;
+      const margin = ru ? pointsWin.score - ru.score : null;
       // Lowest win rate so far among factions with at least 5 picks, before this game.
       const rated = [...fRun.entries()].filter(([, v]) => v.plays >= 5).map(([f, v]) => [f, v.wins / v.plays]);
       const lowest = rated.length >= 2 ? Math.min(...rated.map(x => x[1])) : null;
@@ -530,7 +549,7 @@
         if (p.lastRun && p.lastRun % 3 === 0) earn(p, 'spoon', g);
         if (p.secondRun && p.secondRun % 3 === 0) earn(p, 'bridesmaid', g);
         if (p.dry && p.dry % 10 === 0) earn(p, 'believing', g);
-        if (pointsWin && r !== pointsWin && r.score != null && pointsWin.score - r.score === 1 && r.score === runnerScore) earn(p, 'soclose', g);
+        if (ru && !r.win && r.place === ru.place && margin === 1) earn(p, 'soclose', g);
         if (r.place === 2 && !r.win && g.winners.length === 1 && !g.winners[0].hidden) {
           inc(p.secondTo, g.winners[0].player);
           if (p.secondTo.get(g.winners[0].player) % 3 === 0) earn(p, 'kingmaker', g);
@@ -696,8 +715,8 @@
       const w = g.winners[0];
       if (w.winType !== 'points' || w.score == null || w.hidden) return;
       winScores.push(w.score);
-      const others = g.rows.filter(r => r !== w && r.score != null).sort((a, b) => b.score - a.score);
-      if (others.length && !others[0].hidden) margins.push({ g, winner: w, runner: others[0], v: w.score - others[0].score });
+      const ru = runnerUp(g);
+      if (ru) margins.push({ g, winner: w, runner: ru, v: w.score - ru.score });
     });
 
     // Maps

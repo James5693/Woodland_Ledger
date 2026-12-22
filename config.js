@@ -29,10 +29,10 @@ window.LEDGER_CONFIG = {
   // (at 3, a guest who wins one game can top a whole season); set 0 for a plain average.
   startingGames: 10,
 
-  // For someone who plays but doesn't want their stats kept. Log their row under this name,
-  // with their result and score, so everyone else gets the right finishing place and points.
-  // They don't appear anywhere in the app or in shared images, and nothing about them is
-  // counted, not even the faction they played.
+  // For someone who plays but doesn't want their stats kept. Log a row with this name and
+  // their finishing place in the Result column ("3rd"), or "Won" if they won. Nothing else.
+  // It only makes sure everyone else gets the right place and points. They don't appear
+  // anywhere in the app or in shared images, and nothing about them is counted.
   hiddenPlayers: ['Hidden'],
 
   // Dates like 03/04/2027 are read as 3 April (UK). Set to true for US order.

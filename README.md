@@ -56,7 +56,7 @@ Add one row per player to the **Games** tab (the Google Sheets app on your phone
 
 - Everyone in the same game shares a game number.
 - The start and finish dates and the map only need to go on the first row of the game.
-- Only winners get a result. In a coalition, both players get **Won (coalition)**.
+- Only winners get a result. In a coalition, both players get **Won (coalition)**. The one exception is a Hidden player (see below), whose result is their place, like `3rd`.
 - Put in the winner's score for a points win, and both scores for a coalition. Game pages, the games list and shared images show the winning score with how it was won under it. Leave the score blank for a dominance winner.
 - Don't rename the Games tab or change its first row.
 
@@ -96,7 +96,20 @@ Replace the files in the repository. Everyone gets the new version the next time
 
 ## Someone who doesn't want stats kept
 
-Log their row under the name **Hidden**, with their faction, result and score like anyone else. The app uses that row only to work out everyone else's finishing places and points, so in a four-player game where they came 3rd, the player behind them is still 4th and gets 10 points. Apart from that they don't appear anywhere: not on game pages, in shared images, in the games list, in standings or stats, and the faction they played isn't counted. Game pages show everyone else at their real places, so a game might list 1st, 2nd and 4th. If they win, the games list shows the best of the rest, for example "Wheeler, 2nd as Eyrie". You can use more than one Hidden row in a game, and change the name in `hiddenPlayers` in `config.js`.
+Add a row with the game number, **Hidden** as the player and their finishing place in the Result column, like `3rd`. If they won, put `Won` instead. Leave everything else blank: no faction, no score. Anything else on that row is ignored.
+
+| Game | Started | Finished | Player | Faction | Result | Score | Map | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 14 | 2027-01-04 | 2027-01-09 | James | Vagabond | Won | 31 | Lake | |
+| 14 | | | Wheeler | Eyrie Dynasties | | 27 | | |
+| 14 | | | Hidden | | 3rd | | | |
+| 14 | | | Kev | Woodland Alliance | | 18 | | |
+
+The app uses that row only to work out everyone else's places and points. Here Kev is 4th and gets 10 points, even though he's the third person listed. The hidden player doesn't appear anywhere: not on game pages, in shared images, in the games list, in standings or stats. Game pages show everyone else at their real places, so this game lists 1st, 2nd and 4th. If the hidden player wins, the games list shows the best of the rest, for example "Wheeler, 2nd as Eyrie".
+
+When the hidden player is 2nd, the app doesn't know their score, so it doesn't work out a winning margin for that game (it won't count towards Biggest win or Close games).
+
+You can use more than one Hidden row in a game, and change the name in `hiddenPlayers` in `config.js`. A place in the Result column works for anyone else too, if a score is missing.
 
 ## The standings
 
