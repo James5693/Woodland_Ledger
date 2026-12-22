@@ -32,6 +32,14 @@
     { name: 'Twilight Council', type: 'insurgent', set: 'homeland', short: 'Council', mono: 'TC', color: '#56498C', alias: ['twilight', 'council', 'bats'] },
     { name: 'Knaves of the Deepwood', type: 'insurgent', set: 'homeland', short: 'Knaves', mono: 'KD', color: '#AE4E89', alias: ['knaves', 'skunks'] },
   ];
+  // The Vagabond's characters, from the base game and expansions. "Tinkerer" is a common name for the Tinker.
+  const VAGABONDS = [
+    ['Thief', 'the base game'], ['Tinker', 'the base game'], ['Ranger', 'the base game'],
+    ['Vagrant', 'the Riverfolk expansion'], ['Arbiter', 'the Riverfolk expansion'], ['Scoundrel', 'the Riverfolk expansion'],
+    ['Adventurer', 'the Vagabond Pack'], ['Harrier', 'the Vagabond Pack'], ['Ronin', 'the Vagabond Pack'],
+    ['Cheat', 'the Homeland expansion'], ['Gladiator', 'the Homeland expansion'], ['Jailor', 'the Homeland expansion'],
+  ];
+  const VB_ALIAS = { tinkerer: 'Tinker', jailer: 'Jailor' };
   // Militant and insurgent as in advanced setup (militant setup cards have a red name and a sword).
   const FACTION_TYPES = [['militant', 'Militant'], ['insurgent', 'Insurgent']];
   const FACTION_KEY = new Map();
@@ -183,7 +191,8 @@
   const fmtDate = d => (d ? `${d.d} ${MON[d.m - 1]}` : 'No date');
   const fmtDateLong = d => (d ? `${DAYS[new Date(d.t).getUTCDay()]} ${d.d} ${MONTHS[d.m - 1]}` : 'No date');
   const todayT = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
-  const dayOf = g => (g.start ? Math.max(1, Math.round((todayT() - g.start.t) / 864e5) + 1) : null);
+  // Which day a game in progress is on; null if it has no start date or starts in the future.
+  const dayOf = g => { if (!g.start) return null; const d = Math.round((todayT() - g.start.t) / 864e5) + 1; return d >= 1 ? d : null; };
   const took = g => (g.days == null ? '' : g.days === 0 ? 'same day' : plural(g.days, 'day'));
   const dateRange = g => {
     if (g.start && g.end && g.days > 0) return `${fmtDate(g.start)} to ${fmtDate(g.end)}${g.start.y !== g.end.y ? ' ' + g.end.y : ''}, ${plural(g.days, 'day')}`;
@@ -223,12 +232,14 @@
 
   function makeDate(y, m, d) {
     if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y > 1900)) return null;
-    return { y, m, d, key: `${y}-${pad(m)}-${pad(d)}`, t: Date.UTC(y, m - 1, d) };
+    const t = Date.UTC(y, m - 1, d);
+    if (new Date(t).getUTCDate() !== d) return null;   // 31 February and the like
+    return { y, m, d, key: `${y}-${pad(m)}-${pad(d)}`, t };
   }
   function parseDate(raw) {
     let s = String(raw || '').trim();
     if (!s) return null;
-    s = s.replace(/^[A-Za-z]{3,9},?\s+(?=\d)/, '');
+    s = s.replace(/^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/i, '');
     let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (m) return makeDate(+m[1], +m[2], +m[3]);
     m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
@@ -242,14 +253,77 @@
     if (m) { const mi = MON.findIndex(x => x.toLowerCase() === m[1].slice(0, 3).toLowerCase()); if (mi >= 0) return makeDate(+m[3], mi + 1, +m[2]); }
     return null;
   }
+  // Letters to change to turn one word into another, for matching misspelt factions.
+  function editDistance(a, b) {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  const NEAR = new Map();
+  // A faction name, short name or nickname in any capitals; a misspelling up to 2 letters off a name of 5 or more letters also counts.
+  function knownFaction(raw) {
+    const t = String(raw || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!t) return null;
+    if (FACTION_KEY.has(t)) return FACTION_KEY.get(t);
+    if (NEAR.has(t)) return NEAR.get(t);
+    let best = null, bestD = 3;
+    if (t.length >= 5) FACTION_KEY.forEach((f, k) => { if (k.length >= 5) { const d = editDistance(t, k); if (d < bestD) { bestD = d; best = f; } } });
+    NEAR.set(t, best);
+    return best;
+  }
+  // A Vagabond character from its name, allowing a small typo (one letter for short names, two for longer ones).
+  function vagabondChar(t, fuzzy = true) {
+    if (!t) return null;
+    const exact = VAGABONDS.find(([n]) => n.toLowerCase() === t);
+    if (exact) return exact[0];
+    if (VB_ALIAS[t]) return VB_ALIAS[t];
+    if (!fuzzy || t.length < 4) return null;
+    let best = null, bestD = t.length >= 5 ? 3 : 2;
+    VAGABONDS.forEach(([n]) => { const d = editDistance(t, n.toLowerCase()); if (d < bestD) { bestD = d; best = n; } });
+    return best;
+  }
+  // What the Faction column says: the faction, plus the Vagabond's character when it's given,
+  // as in "Vagabond (Tinker)", "Vagabond - Tinker", "Tinker Vagabond" or just "Tinker".
+  function readFaction(raw) {
+    const lo = String(raw || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (FACTION_KEY.has(lo)) return { name: FACTION_KEY.get(lo).name, vb: null };
+    const words = lo.replace(/[^a-z]+/g, ' ').trim();
+    if (/vagabond/.test(lo)) {
+      const rest = lo.replace(/vagabond/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+      if (!rest) return { name: 'Vagabond', vb: null };
+      const ch = vagabondChar(rest);
+      if (ch) return { name: 'Vagabond', vb: ch };
+    }
+    const bare = vagabondChar(words, false);
+    if (bare) return { name: 'Vagabond', vb: bare };
+    const near = knownFaction(raw);
+    if (near) return { name: near.name, vb: null };
+    const fuzzy = vagabondChar(words);
+    if (fuzzy) return { name: 'Vagabond', vb: fuzzy };
+    return { name: factionInfo(raw).name, vb: null };
+  }
+  // How a row's faction reads: the Vagabond with its character when the sheet gives one.
+  const facName = r => (r.vb ? `Vagabond (${r.vb})` : r.faction);
+  const facShort = r => (r.vb || factionInfo(r.faction).short);
   function factionInfo(name) {
-    const known = FACTION_KEY.get(String(name || '').trim().toLowerCase());
+    const known = knownFaction(name);
     if (known) return known;
     const n = String(name || '').trim() || 'Unknown';
     const mono = n.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
     return { name: n, short: n, mono, color: '#7A8077', unknown: true };
   }
-  const mapName = s => { const t = String(s || '').trim(); return MAPS.find(m => m.toLowerCase() === t.toLowerCase()) || t; };
+  const mapName = s => {
+    const t = String(s || '').trim().replace(/\s+/g, ' '), lo = t.toLowerCase();
+    const exact = MAPS.find(m => m.toLowerCase() === lo);
+    if (exact || lo.length < 3) return exact || t;
+    // A small typo still matches: one letter off for short names, two for longer ones.
+    const near = MAPS.map(m => [m, editDistance(lo, m.toLowerCase())]).sort((a, b) => a[1] - b[1])[0];
+    return near[1] <= (lo.length >= 6 ? 2 : 1) ? near[0] : t;
+  };
 
   function buildGames(rows) {
     if (!rows.length) return [];
@@ -261,46 +335,76 @@
     };
     const ci = { game: col('game'), start: col('started', 'start', 'date'), end: col('finished', 'finish', 'ended', 'end'), player: col('player'), faction: col('faction'), result: col('result'), score: col('score'), map: col('map'), notes: col('notes', 'note') };
     if (ci.game < 0 || ci.player < 0) throw new Error('format');
-    const byKey = new Map();
-    let carried = null;
+    const nameKey = new Map();
+    const getter = r => k => (ci[k] >= 0 ? String(r[ci[k]] ?? '').trim() : '');
+    // A run of rows with the same game number is one game, even if its dates are on a later row.
+    const blocks = [];
     for (const r of rows.slice(1)) {
-      const get = k => (ci[k] >= 0 ? String(r[ci[k]] ?? '').trim() : '');
-      const player = get('player'), id = get('game');
-      if (!player || !id) continue;
-      const res = get('result').toLowerCase();
-      // A finishing place in the Result column, like "3rd" or "3", sets that row's place without a score.
-      // "1st" is a win; a plain "1" already meant won.
-      const placeM = res.match(/^(\d+)\s*(st|nd|rd|th)?(\s*place)?$/);
-      const placeNum = placeM && (placeM[2] || placeM[1] !== '1') ? parseInt(placeM[1], 10) : null;
-      const win = placeNum === 1 || /^(won|win|winner|yes|true|1)\b/.test(res);
-      const fixed = placeNum && placeNum > 1 ? placeNum : null;
-      const winType = !win ? null : res.includes('dominance') ? 'dominance' : res.includes('coalition') ? 'coalition' : 'points';
-      const scoreNum = parseFloat(get('score').replace(/[^\d.-]/g, ''));
-      // A row with no date belongs to the year of the last date above it, so game numbers can restart each year.
-      const start = parseDate(get('start')), end = parseDate(get('end'));
-      const date = end || start;
-      if (date) carried = date;
-      const year = carried ? carried.y : null;
-      const key = `${year ?? 'undated'}-${id}`;
-      let g = byKey.get(key);
-      if (!g) { g = { id, key, year, num: parseFloat(id), start: null, end: null, after: carried, map: '', notes: [], rows: [] }; byKey.set(key, g); }
-      if (!g.start && start) g.start = start;
-      if (!g.end && end) g.end = end;
-      if (!g.map && get('map')) g.map = mapName(get('map'));
-      if (get('notes')) g.notes.push(get('notes'));
-      const hidden = isHidden(player);
-      if (!hidden && g.rows.some(x => x.player === player)) continue;
-      // A hidden player is only a name and a place: their faction is never kept, and their score only orders the
-      // table when no place is given.
-      g.rows.push({ player, hidden, faction: hidden ? '' : factionInfo(get('faction')).name, win, winType, fixed, score: Number.isFinite(scoreNum) ? scoreNum : null });
+      const get = getter(r), id = get('game');
+      if (!id || !get('player')) continue;
+      const last = blocks[blocks.length - 1];
+      if (last && last.id === id) last.rows.push(r); else blocks.push({ id, rows: [r] });
     }
-    const games = [...byKey.values()];
+    const byKey = new Map();
+    const games = [];
+    let carried = null;
+    for (const b of blocks) {
+      let bStart = null, bEnd = null;
+      b.rows.forEach(r => { const get = getter(r); bStart = bStart || parseDate(get('start')); bEnd = bEnd || parseDate(get('end')); });
+      const own = bEnd || bStart, after = carried;
+      if (own) carried = own;
+      // A game belongs to the year it finished (or started); an undated one to the year of the last date above it,
+      // so game numbers can restart each year.
+      const year = own ? own.y : after ? after.y : null;
+      const key = `${year ?? 'undated'}-${b.id}`;
+      let g = byKey.get(key);
+      if (!g) { g = { id: b.id, key, year, num: parseFloat(b.id), start: null, end: null, after, map: '', notes: [], rows: [], idx: games.length }; byKey.set(key, g); games.push(g); }
+      for (const r of b.rows) {
+        const get = getter(r);
+        const typed = get('player').replace(/\s+/g, ' ');
+        // The same name in different capitals is the same player: use the group list's spelling, or the first one seen.
+        const lower = typed.toLowerCase();
+        if (!nameKey.has(lower)) nameKey.set(lower, CONFIG_PLAYERS.find(n => n.toLowerCase() === lower) || typed);
+        const player = nameKey.get(lower);
+        const res = get('result').toLowerCase();
+        // A finishing place in the Result column, like "3rd" or "3", sets that row's place without a score.
+        // "1st" is a win; a plain "1" already meant won.
+        const placeM = res.match(/^(\d+)\s*(st|nd|rd|th)?(\s*place)?$/);
+        const placeNum = placeM && (placeM[2] || placeM[1] !== '1') ? parseInt(placeM[1], 10) : null;
+        const win = placeNum === 1 || /^(won|win|winner|w|yes|true|1)\b/.test(res) || /^(points|dominance|coalition)\b/.test(res);
+        const fixed = placeNum && placeNum > 1 ? placeNum : null;
+        const winType = !win ? null : res.includes('dominance') ? 'dominance' : res.includes('coalition') ? 'coalition' : 'points';
+        const scoreNum = parseFloat(get('score').replace(/[^\d.-]/g, ''));
+        const start = parseDate(get('start')), end = parseDate(get('end'));
+        if (!g.start && start) g.start = start;
+        if (!g.end && end) g.end = end;
+        if (!g.map && get('map')) g.map = mapName(get('map'));
+        const hidden = isHidden(player);
+        if (get('notes') && !hidden) g.notes.push(get('notes'));
+        if (!hidden && g.rows.some(x => x.player === player)) continue;
+        // A hidden player is only a name and a place: their faction is never kept, and their score only orders the
+        // table when no place is given.
+        const fac = hidden ? { name: '', vb: null } : readFaction(get('faction'));
+        g.rows.push({ player, hidden, faction: fac.name, vb: fac.vb, win, winType, fixed, score: Number.isFinite(scoreNum) ? scoreNum : null });
+      }
+    }
     games.forEach(g => {
       g.date = g.end || g.start;
       g.days = g.start && g.end ? Math.max(0, Math.round((g.end.t - g.start.t) / 864e5)) : null;
     });
-    const when = g => (g.date ? g.date.t : g.after ? g.after.t + 1 : Infinity);
-    games.sort((a, b) => (when(a) - when(b)) || ((a.num || 0) - (b.num || 0)) || a.id.localeCompare(b.id));
+    // A game with no date anywhere above it takes the year of the next dated game and goes just before it.
+    // A sheet with no dates at all counts as this year's.
+    const dated = games.filter(g => g.date);
+    games.forEach(g => {
+      if (g.year != null) return;
+      const next = dated.find(x => x.idx > g.idx);
+      g.year = next ? next.date.y : new Date().getFullYear();
+      g.before = next ? next.date : null;
+      const key = `${g.year}-${g.id}`;
+      if (!byKey.has(key)) { byKey.delete(g.key); g.key = key; byKey.set(key, g); }
+    });
+    const when = g => (g.date ? g.date.t : g.after ? g.after.t + 1 : g.before ? g.before.t - 1 : 0);
+    games.sort((a, b) => (when(a) - when(b)) || ((a.num || 0) - (b.num || 0)) || (a.idx - b.idx));
     games.forEach(g => {
       // Winners first, then by score; rows with a set place go in at that place, after any winners.
       const free = g.rows.filter(r => !r.fixed).sort((a, b) => (b.win - a.win) || ((b.score ?? -1) - (a.score ?? -1)) || a.player.localeCompare(b.player));
@@ -339,7 +443,7 @@
     return lo + ((hi - lo) * (players - place)) / (players - 1);
   }
   // Players who finish level (a coalition win, or the same score) share the points for the places they cover.
-  const finishKey = r => (r.win ? 'W' : r.fixed ? `F${r.fixed}:${r.player}` : (r.score ?? 'none'));
+  const finishKey = r => (r.win ? 'W' : r.fixed ? `F${r.fixed}` : (r.score ?? 'none'));
   // Second place to a single winner, if their score is known and they're shown. Unknown otherwise, so a margin
   // is never measured against someone who finished lower.
   const runnerUp = g => { const r = g.rows.find(x => !x.win); return r && r.score != null && !r.hidden ? r : null; };
@@ -380,9 +484,9 @@
     if (a.win && !b.win) return 'w';
     if (!a.win && b.win) return 'l';
     if (a.win && b.win) return 't';
-    if (a.fixed || b.fixed) return a.place < b.place ? 'w' : a.place > b.place ? 'l' : 't';
-    if (a.score == null || b.score == null) return null;
-    return a.score > b.score ? 'w' : a.score < b.score ? 'l' : 't';
+    // Otherwise the better finishing place, which already reflects scores, written places and ties.
+    if (!a.place || !b.place) return null;
+    return a.place < b.place ? 'w' : a.place > b.place ? 'l' : 't';
   }
 
   function trackRecords(p, g, r) {
@@ -390,12 +494,12 @@
     if (r.win) {
       if (p.streak === 1) p.runStart = g;
       if (p.streak >= 2 && (!rec.run || p.streak > rec.run.v)) rec.run = { v: p.streak, from: p.runStart, g };
-      if (g.days != null && (!rec.quick || g.days < rec.quick.v)) rec.quick = { v: g.days, g, faction: r.faction };
+      if (g.days != null && (!rec.quick || g.days < rec.quick.v)) rec.quick = { v: g.days, g, faction: r.faction, vb: r.vb };
       if (r.winType === 'points' && r.score != null) {
         const ru = runnerUp(g);
         if (ru) {
           const margin = r.score - ru.score;
-          if (!rec.margin || margin > rec.margin.v) rec.margin = { v: margin, g, faction: r.faction };
+          if (!rec.margin || margin > rec.margin.v) rec.margin = { v: margin, g, faction: r.faction, vb: r.vb };
         }
       }
       if (g.date) {
@@ -405,7 +509,7 @@
         if (!rec.month || n > rec.month.v) rec.month = { v: n, key, g };
       }
     } else if (r.score != null && (!rec.close || r.score > rec.close.v)) {
-      rec.close = { v: r.score, g, faction: r.faction };
+      rec.close = { v: r.score, g, faction: r.faction, vb: r.vb };
     }
   }
 
@@ -420,7 +524,7 @@
   const recordDetail = (id, x) => {
     if (id === 'month') { const [y, m] = x.key.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; }
     if (id === 'run') return `${fmtDate(x.from.date)} to ${fmtDate(x.g.date)}, ending with game ${x.g.id}`;
-    return `Game ${x.g.id}, ${fmtDate(x.g.date)}${x.faction ? `, as ${factionInfo(x.faction).short}` : ''}`;
+    return `Game ${x.g.id}, ${fmtDate(x.g.date)}${x.faction ? `, as ${x.vb || factionInfo(x.faction).short}` : ''}`;
   };
 
   // Badges that count every season: Master of the Woodland and Centurion.
@@ -472,12 +576,26 @@
     const best = { margin: null, quick: null, run: 2, score: null };
     let leaders = '';
 
-    // Standings at a moment: rank by league score (as shown), level scores share a rank.
+    // Head to head among a group of level players: games finished ahead of the others, less games finished behind.
+    const h2hNet = (p, group) => group.reduce((sum, q) => {
+      if (q === p) return sum;
+      const h = p.h2h.get(q.name) || { w: 0, l: 0 };
+      return sum + h.w - h.l;
+    }, 0);
+    // Standings at a moment, ranked the same way as the table: league score as shown, then head to head; still level shares a place.
     const standingsNow = () => {
       const list = [...players.values()].filter(p => p.scored > 0).map(p => ({ p, v: r1(leagueScore(p)) })).sort((a, b) => b.v - a.v);
       const ranks = new Map();
-      list.forEach((x, i) => ranks.set(x.p.name, i > 0 && x.v === list[i - 1].v ? ranks.get(list[i - 1].p.name) : i + 1));
-      return { ranks, size: list.length, worst: list.length ? ranks.get(list[list.length - 1].p.name) : 0 };
+      for (let i = 0; i < list.length;) {
+        let j = i;
+        while (j + 1 < list.length && list[j + 1].v === list[i].v) j++;
+        const group = list.slice(i, j + 1).map(x => x.p);
+        const net = new Map(group.map(p => [p.name, group.length > 1 ? h2hNet(p, group) : 0]));
+        group.sort((a, b) => net.get(b.name) - net.get(a.name));
+        group.forEach((p, k) => ranks.set(p.name, k > 0 && net.get(p.name) === net.get(group[k - 1].name) ? ranks.get(group[k - 1].name) : i + k + 1));
+        i = j + 1;
+      }
+      return { ranks, size: list.length, worst: list.length ? Math.max(...ranks.values()) : 0 };
     };
     const fRun = new Map();   // faction picks and wins so far, for Underdog
     const today = new Date();
@@ -588,7 +706,7 @@
       const seen = g.winners.filter(w => !w.hidden);
       if (seasonStart) moment(g, 'founder', `${g.year ? `The ${g.year} season starts` : 'The first game'}${seen.length ? `: <b>${esc(listAnd(seen.map(w => w.player)))}</b> ${seen.length > 1 ? 'win' : 'wins'} game ${esc(g.id)}` : ` with game ${esc(g.id)}`}`);
       if ([10, 25, 50, 75, 100, 150, 200].includes(g.seq)) moment(g, 'regular', `${g.seq} games played ${state.year === 'all' ? 'in all' : 'this season'}`);
-      seen.forEach(w => { if (P(w.player).wins === 1 && !(seasonStart && g.seq === 1)) moment(g, 'first', `<b>${esc(w.player)}</b> gets ${state.year === 'all' ? 'their' : 'their season\'s'} first win, as ${esc(factionInfo(w.faction).short)}`); });
+      seen.forEach(w => { if (P(w.player).wins === 1 && !(seasonStart && g.seq === 1)) moment(g, 'first', `<b>${esc(w.player)}</b> gets ${state.year === 'all' ? 'their' : 'their season\'s'} first win, as ${esc(facShort(w))}`); });
       if (margin != null && !pointsWin.hidden) {
         if (best.margin != null && margin > best.margin && g.seq > 3) moment(g, 'steamroller', `Biggest win yet: <b>${esc(pointsWin.player)}</b> by ${plural(margin, 'point')}`);
         if (best.margin == null || margin > best.margin) best.margin = margin;
@@ -607,7 +725,15 @@
         if (best.quick == null || g.days < best.quick) best.quick = g.days;
       }
 
-      // The table after this game
+      // Head to head from this game, then the table after it
+      for (const a of g.rows) for (const b of g.rows) {
+        if (a === b || a.hidden || b.hidden) continue;
+        const res = beats(a, b);
+        if (!res) continue;
+        const h = P(a.player).h2h;
+        if (!h.has(b.player)) h.set(b.player, { w: 0, l: 0, t: 0 });
+        h.get(b.player)[res]++;
+      }
       const after = standingsNow();
       noteFor(g).moves = g.rows.filter(r => !r.hidden).map(r => {
         const q = P(r.player);
@@ -621,21 +747,13 @@
           : (top.length > 1 ? `${who} are level at the top of the table` : `${who} goes top of the table`));
       }
       leaders = top.join('|');
+      if (g.seq >= 5) after.ranks.forEach((rk, n) => { if (rk === 1) earn(P(n), 'toptable', g); });
       for (const r of g.rows) {
         if (r.hidden) continue;
         const p = P(r.player);
         const now = after.ranks.get(p.name), was = before.ranks.get(p.name);
-        if (now === 1 && g.seq >= 5) earn(p, 'toptable', g);
         if (was && now && was - now >= 2) earn(p, 'climber', g);
         if (r.win && was && before.size >= 3 && was === before.worst && before.worst > 1) earn(p, 'giantslayer', g);
-      }
-      for (const a of g.rows) for (const b of g.rows) {
-        if (a === b || a.hidden || b.hidden) continue;
-        const res = beats(a, b);
-        if (!res) continue;
-        const h = P(a.player).h2h;
-        if (!h.has(b.player)) h.set(b.player, { w: 0, l: 0, t: 0 });
-        h.get(b.player)[res]++;
       }
     }
 
@@ -681,11 +799,6 @@
     // Players are level when their scores match as shown (to one decimal place). Level players are
     // split by head to head: who finished ahead of the others more often in games they both played.
     // If that's level too, they share the place.
-    const h2hNet = (p, group) => group.reduce((sum, q) => {
-      if (q === p) return sum;
-      const h = p.h2h.get(q.name) || { w: 0, l: 0 };
-      return sum + h.w - h.l;
-    }, 0);
     const sorted = all.sort((a, b) => (b.ranked - a.ranked) || (r1(b.league) - r1(a.league)) || a.name.localeCompare(b.name));
     const board = [];
     const tieNotes = [];
@@ -838,6 +951,8 @@
 
   async function load() {
     if (DEMO) { setData(window.LEDGER_DEMO_CSV || '', Date.now(), 'demo'); render(); return; }
+    // A link that isn't a web address can't be a published sheet: say so, rather than blaming the connection.
+    if (!/^https?:\/\//i.test(CSV_URL)) { state.error = 'not-csv'; render(); return; }
     if (!state.model) {
       try { const c = JSON.parse(store.get(STORE.data) || 'null'); if (c && c.csv) setData(c.csv, c.at, 'cache'); } catch { /* ignore a bad cache */ }
       if (state.model) render();
@@ -848,7 +963,7 @@
       const timer = setTimeout(() => ctrl.abort(), 15000);
       const res = await fetch(CSV_URL + (CSV_URL.includes('?') ? '&' : '?') + 'v=' + Date.now(), { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(timer);
-      if (!res.ok) throw new Error('http');
+      if (!res.ok) throw new Error(res.status >= 400 && res.status < 500 ? 'not-csv' : 'http');
       const text = await res.text();
       if (/^\s*</.test(text)) throw new Error('not-csv');
       setData(text, Date.now(), 'live');
@@ -921,6 +1036,7 @@
   }
 
   function emptyState() {
+    if (state.error === 'not-csv' || state.error === 'format') return '<div class="empty"><h2>Nothing to show yet</h2><p>Once the sheet link above is fixed, your games will appear here.</p></div>';
     if (state.error === 'offline') return '<div class="empty"><h2>No games to show yet</h2><p>Connect to the internet and refresh to load the season.</p></div>';
     if (state.live.length) return '<div class="empty"><h2>No results yet</h2><p>They appear once a game has a winner. Games in progress are on the Games tab.</p></div>';
     const other = state.years.find(y => y !== state.year);
@@ -1036,14 +1152,16 @@
   // Each player's finish: name (with how they won), faction, then their score with the league points under it.
   function gameResults(g) {
     return vis(g).map(r => `<a class="result${r.win ? ' won' : ''}" href="${link('player', r.player)}"><span class="place">${r.place}</span>${tok(r.player)}
-      <span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span>${r.win ? `<span class="wtag">${esc(WIN_LABEL[r.winType])} win</span>` : ''}<span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}</span></span>
+      <span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span>${r.win ? `<span class="wtag">${esc(WIN_LABEL[r.winType])} win</span>` : ''}<span class="fac">${ftok(r.faction, 's')}${esc(facName(r))}</span></span>
       <span class="gsc">${r.score != null ? `<b>${esc(r.score)}</b>` : ''}${r.points != null ? `<small>${fmtPts(r.points)} pts</small>` : ''}</span></a>`).join('');
   }
 
   // What a game changed: who moved in the table, records and other moments, and badges earned.
   function gameChanges(g) {
     const n = M() && M().gameNotes.get(g.key);
-    if (!n) return '';
+    if (!n) return g.year != null && state.year !== 'all' && g.year !== state.year
+      ? `<section class="sec"><h2>After this game</h2><div class="card padded"><p class="hint" style="margin:0 0 12px">This game is from ${esc(g.year)}, and the app is showing ${esc(state.year)}.</p><button class="btn ghost" style="margin:0" data-act="year" data-y="${esc(g.year)}">Show ${esc(g.year)}</button></div></section>`
+      : '';
     const order = new Map(vis(g).map((r, i) => [r.player, i]));
     const moves = [...n.moves].filter(x => order.has(x.name)).sort((a, b) => order.get(a.name) - order.get(b.name)).map(x => {
       const what = !x.now ? 'Not in the table yet'
@@ -1087,7 +1205,7 @@
   function viewPlayer(name) {
     const m = M();
     const head = `<header class="lt">${trail(3)}<div><h1>Players</h1>${state.all.length ? `<p class="sub">${yearPicker()}</p>` : ''}</div></header>`;
-    if (!m || !m.games.length) return head + banner() + emptyState();
+    if (!m || !m.games.length || !m.board.length) return head + banner() + emptyState();
     const chosen = name && m.players.has(name) ? name : (me() && m.players.has(me()) ? me() : m.board[0].name);
     const p = m.players.get(chosen);
     const picker = `<div class="filters" role="tablist" aria-label="Choose a player">${m.board.map(x => `<a class="chip${x.name === chosen ? ' on' : ''}" style="background-image:none;padding:6px 14px 6px 6px;display:inline-flex;align-items:center;gap:8px" href="${link('player', x.name)}" role="tab" aria-selected="${x.name === chosen}">${tok(x.name, 's')}${esc(x.name)}${x.name === me() ? ' (you)' : ''}</a>`).join('')}</div>`;
@@ -1101,7 +1219,11 @@
       return { f, n, w, sc, avg: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null, best: sc.length ? Math.max(...sc) : null };
     }).sort((a, b) => (b.n - a.n) || (b.w - a.w) || a.f.name.localeCompare(b.f.name));
     const notYet = FACTIONS.filter(f => !p.fPlays.has(f.name));
-    const flist = fList.map(x => `<a class="frow" href="${link('faction', x.f.name)}">${ftok(x.f.name)}<div><div class="nm">${esc(x.f.name)}</div><div class="meta">${plural(x.n, 'game')}, ${plural(x.w, 'win')}${x.avg != null ? `, average ${fmt1(x.avg)}, best ${x.best}` : ''}</div>
+    const myChars = new Map();
+    p.games.forEach(g => g.rows.forEach(r => { if (r.player === p.name && r.vb) myChars.set(r.vb, (myChars.get(r.vb) || 0) + 1); }));
+    const charSorted = [...myChars].sort((a, b) => b[1] - a[1]).map(([c, k]) => `${c} ${k}`);
+    const charLine = charSorted.length > 3 ? [...charSorted.slice(0, 3), `${charSorted.length - 3} more`] : charSorted;
+    const flist = fList.map(x => `<a class="frow" href="${link('faction', x.f.name)}">${ftok(x.f.name)}<div><div class="nm">${esc(x.f.name)}</div><div class="meta">${plural(x.n, 'game')}, ${plural(x.w, 'win')}${x.avg != null ? `, average ${fmt1(x.avg)}, best ${x.best}` : ''}${x.f.name === 'Vagabond' && charLine.length ? `. As ${esc(listAnd(charLine))}` : ''}</div>
       <div class="bar mini"><i class="w" style="width:${pct(x.w, x.n)}%"></i></div></div><div class="pct">${pct(x.w, x.n)}%<span>won</span></div></a>`).join('')
       + (notYet.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(notYet.map(f => f.name)))}</div>` : '');
 
@@ -1139,7 +1261,7 @@
     const swipeHint = !store.get('woodland-ledger:swiped') && m.board.length > 1 ? '<p class="hint" style="margin:6px 2px 0">Swipe left or right to see the next player.</p>' : '';
 
     const recent = p.games.slice(-6).reverse().map(g => { const r = g.rows.find(x => x.player === chosen);
-      return `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${ftok(r.faction)}<span><span class="nm">${esc(r.faction)}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}</span></span></span>${resultLabel(r)}</a></li>`; }).join('');
+      return `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${ftok(r.faction)}<span><span class="nm">${esc(facName(r))}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}</span></span></span>${resultLabel(r)}</a></li>`; }).join('');
 
     return head + banner() + picker + swipeHint + `<div id="swipe">
       <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${cap(rankText(p))}, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>
@@ -1250,12 +1372,17 @@
 
   // A page for one faction: how it does, who plays it, its matchups and every game it's been in.
   const SET_NAMES = { base: 'the base game', riverfolk: 'the Riverfolk expansion', underworld: 'the Underworld expansion', marauder: 'the Marauder expansion', homeland: 'the Homeland expansion' };
-  function viewFaction(name) {
-    const info = FACTIONS.find(f => f.name === name);
+  function viewFaction(asked) {
+    // A link in any capitals, or using a short name or nickname, opens the right faction.
+    const info = FACTIONS.find(f => f.name === asked) || knownFaction(asked);
+    const name = info ? info.name : asked;
     const back = `<a class="back" href="#/stats">${ICON.back}Stats</a>`;
-    if (!info) return back + '<div class="empty"><h2>Faction not found</h2></div>';
     const m = M();
-    const head = `<div class="fhero" style="--fc:${info.color}">${back}<div class="phead">${ftok(name, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(name)}</h1><p>${cap(info.type)} faction from ${esc(SET_NAMES[info.set] || 'Root')}</p>${state.all.length ? `<p style="margin-top:8px">${yearPicker()}</p>` : ''}</div></div></div>`;
+    const typed = !info && m && m.games.some(g => vis(g).some(r => r.faction === asked));
+    if (!info && !typed) return back + '<div class="empty"><h2>Faction not found</h2></div>';
+    const shown = info || factionInfo(asked);
+    const about = info ? `${cap(info.type)} faction from ${esc(SET_NAMES[info.set] || 'Root')}` : "Not one of Root's factions. Check its spelling in the sheet.";
+    const head = `<div class="fhero" style="--fc:${shown.color}">${back}<div class="phead">${ftok(name, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(name)}</h1><p>${about}</p>${state.all.length ? `<p style="margin-top:8px">${yearPicker()}</p>` : ''}</div></div></div>`;
     const plays = [];
     (m ? m.games : []).forEach(g => vis(g).forEach(r => { if (r.faction === name) plays.push({ g, r }); }));
     if (!plays.length) return head + `<div class="empty"><h2>Not played ${state.year === 'all' ? 'yet' : `in ${esc(state.year)}`}</h2><p>Its stats will appear once someone picks it.</p></div>`;
@@ -1283,16 +1410,18 @@
     ].join('');
     const prow = x => `<a class="frow" href="${link('player', x.name)}">${tok(x.name)}<div><div class="nm">${esc(x.name)}${esc(you(x.name))}</div><div class="meta">${plural(x.n, 'game')}, ${plural(x.w, 'win')}${x.sc.length ? `, average ${fmt1(x.sc.reduce((a, b) => a + b, 0) / x.sc.length)}, best ${Math.max(...x.sc)}` : ''}</div>
       <div class="bar mini"><i class="w" style="width:${pct(x.w, x.n)}%"></i></div></div><div class="pct">${pct(x.w, x.n)}%<span>won</span></div></a>`;
-    const games = [...plays].sort((a, b) => b.g.seq - a.g.seq).map(({ g, r }) => `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${tok(r.player)}<span><span class="nm">${esc(r.player)}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}</span></span></span>${resultLabel(r)}</a></li>`).join('');
+    const games = [...plays].sort((a, b) => b.g.seq - a.g.seq).map(({ g, r }) => `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${tok(r.player)}<span><span class="nm">${esc(r.player)}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}${r.vb ? `, as ${esc(r.vb)}` : ''}</span></span></span>${resultLabel(r)}</a></li>`).join('');
     const mu = matchupRows(name);
     const form = factionForm(plays);
     const mapRows = factionMaps(plays);
+    const charRows = name === 'Vagabond' ? vagabondChars(plays) : '';
     return head + banner() + `
       <div class="tiles"><div class="tile"><b>${plays.length}</b><span>${plays.length === 1 ? 'Game' : 'Games'}</span></div><div class="tile"><b>${pct(wins.length, plays.length)}%</b><span>Win rate</span></div><div class="tile"><b>${fmt1(avgScore)}</b><span>Average score</span></div></div>
       <div class="card">${kv}</div>
       <section class="sec"><h2>Form</h2><p class="hint">Its last ${plays.length < 10 ? plural(plays.length, 'game') : '10 games'}, oldest first, showing where it finished. Gold is a win. Tap one to open the game.</p><div class="card padded">${form}</div></section>
       ${scores.length ? `<section class="sec"><h2>Score spread</h2><div class="card padded">${spreadLegend()}${spreadBar(scores.map(x => x.r.score), name)}</div></section>` : ''}
       ${people.length ? `<section class="sec"><h2>Players</h2><p class="hint">Everyone who's played it, most games first.</p><div class="card">${people.map(prow).join('')}</div></section>` : ''}
+      ${charRows ? `<section class="sec"><h2>Characters</h2><p class="hint">How each Vagabond character does, best win rate first.</p><div class="card">${charRows}</div></section>` : ''}
       ${mapRows ? `<section class="sec"><h2>Maps</h2><p class="hint">How it does on each map, best win rate first.</p><div class="card">${mapRows}</div></section>` : ''}
       ${mu ? `<section class="sec"><h2>Matchups</h2><p class="hint">How often it finishes ahead of each faction it's shared a game with.</p><div class="card">${mu}</div></section>` : ''}
       <section class="sec"><h2>Games</h2><div class="card"><ol class="rows">${games}</ol></div></section>`;
@@ -1323,6 +1452,30 @@
           : `<p class="trend ${lw > ew ? 'up' : 'down'}">${lw > ew ? ICON.up : ICON.down}<span><b>${lw > ew ? 'Winning more.' : 'Winning less.'}</b> ${cap(wins(lw))} in its last ${half} games, ${lw > ew ? 'up' : 'down'} from ${ew} in its first ${half}.</span></p>`;
     }
     return `<div class="fdots" role="list">${dots}</div><div class="fdots-ends"><span>Oldest</span><span>Latest</span></div>${trend}`;
+  }
+
+  // The Vagabond's results by character. Games logged as plain "Vagabond" are counted at the end.
+  function vagabondChars(plays) {
+    const by = new Map();
+    plays.forEach(({ r }) => {
+      const k = r.vb || '';
+      if (!by.has(k)) by.set(k, { name: k, n: 0, w: 0, sc: [] });
+      const x = by.get(k); x.n++; if (r.win) x.w++; if (r.score != null) x.sc.push(r.score);
+    });
+    const named = [...by.values()].filter(x => x.name);
+    if (!named.length) return '';
+    const order = n => VAGABONDS.findIndex(([v]) => v === n);
+    const ctok = n => `<span class="ftok ctok" style="--c:${factionInfo('Vagabond').color}" aria-hidden="true">${esc(n.slice(0, 2).toUpperCase())}</span>`;
+    const rows = named.sort((a, b) => (b.w / b.n - a.w / a.n) || (b.n - a.n) || (order(a.name) - order(b.name))).map(x => {
+      const from = (VAGABONDS.find(([v]) => v === x.name) || [])[1];
+      return `<div class="frow">${ctok(x.name)}<div><div class="nm">${esc(x.name)}</div><div class="meta">${plural(x.n, 'game')}${x.sc.length ? `, average ${fmt1(x.sc.reduce((a, b) => a + b, 0) / x.sc.length)}` : ''}${from ? `, from ${esc(from)}` : ''}</div>
+        <div class="bar mini"><i class="w" style="width:${pct(x.w, x.n)}%"></i></div></div><div class="pct">${pct(x.w, x.n)}%<span>${plural(x.w, 'win')}</span></div></div>`;
+    }).join('');
+    const unnamed = by.get('');
+    const notPlayed = VAGABONDS.map(([v]) => v).filter(v => !by.has(v));
+    return rows
+      + (unnamed ? `<div class="unplayed">${plural(unnamed.n, 'game')} logged without a character</div>` : '')
+      + (notPlayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(notPlayed))}</div>` : '');
   }
 
   // A faction's results on each map it's been played on.
@@ -1396,18 +1549,23 @@
     const sorted = list => [...list].sort((a, b) => (pos(a) - pos(b)) || a.localeCompare(b));
     const tally = (pick) => {
       const groups = new Map();
-      m.games.forEach(g => pick(sorted(vis(g).map(r => r.faction).filter(Boolean))).forEach(fs => {
-        const k = fs.join('|');
-        if (!groups.has(k)) groups.set(k, { fs, games: [] });
-        groups.get(k).games.push(g);
-      }));
+      m.games.forEach(g => {
+        const seen = new Set();
+        pick(sorted(vis(g).map(r => r.faction).filter(Boolean))).forEach(fs => {
+          const k = fs.join('|');
+          if (seen.has(k)) return;
+          seen.add(k);
+          if (!groups.has(k)) groups.set(k, { fs, games: [] });
+          groups.get(k).games.push(g);
+        });
+      });
       return [...groups.values()].filter(x => x.games.length >= 2)
         .sort((a, b) => (b.games.length - a.games.length) || (Math.max(...b.games.map(g => g.seq)) - Math.max(...a.games.map(g => g.seq))));
     };
     const threes = list => { const out = []; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) for (let k = j + 1; k < list.length; k++) out.push([list[i], list[j], list[k]]); return out; };
     let top = tally(fs => (fs.length >= 2 ? [fs] : [])), hint = 'Games with exactly the same factions, most often first.';
     if (!top.length) {
-      top = tally(fs => (fs.length > 3 ? threes(fs) : []));
+      top = tally(fs => (fs.length >= 3 ? threes(fs) : []));
       hint = "No full line-up has come up twice yet, so these are the three factions most often in a game together.";
     }
     if (!top.length) return `<section class="sec" id="s-lineups"><h2>Line-ups</h2><div class="card padded"><p class="hint" style="margin:0">No line-up has come up twice yet. Common ones will show here.</p></div></section>`;
@@ -1460,7 +1618,7 @@
       ['Closest call', p => recV(p, 'close'), 1],
     ];
     const cell = (v, show, cls) => `<b class="${cls}">${v == null ? '–' : esc(show ? show(v) : v)}</b>`;
-    const formRow = `<div class="cmp-row"><b class="txt">${formDots(A.form)}</b><span>Last five</span><b class="txt">${formDots(B.form)}</b></div>`;
+    const formRow = `<div class="cmp-row cmp-form"><b class="txt">${formDots(A.form)}</b><span>Last five</span><b class="txt">${formDots(B.form)}</b></div>`;
     const statRows = formRow + rows.map(([label, get, dir, show]) => {
       const va = get(A), vb = get(B);
       const aBest = dir && va != null && (vb == null || (dir > 0 ? va > vb : va < vb));
@@ -1503,7 +1661,7 @@
     const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
     const everyGame = [...state.live, ...m.games];
     const players = [...m.board.map(p => p.name), ...new Set(state.live.flatMap(g => g.rows.filter(r => !r.hidden).map(r => r.player)).filter(n => !m.players.has(n)))];
-    const facs = [...new Set(everyGame.flatMap(g => g.rows.map(r => r.faction)))].sort();
+    const facs = [...new Set(everyGame.flatMap(g => vis(g).map(r => r.faction)).filter(Boolean))].sort();
     const maps = [...new Set(everyGame.map(g => g.map).filter(Boolean))].sort((a, b) => MAPS.indexOf(a) - MAPS.indexOf(b));
     const filters = `<div class="filters">
       <select class="chip${f.player ? ' on' : ''}" data-filter="player" aria-label="Filter by player">${opt('', 'All players', f.player)}${players.map(n => opt(n, n + you(n), f.player)).join('')}</select>
@@ -1519,9 +1677,9 @@
       const winLine = w.length ? `${w.map(r => tok(r.player, 's')).join('')}<span>${esc(listAnd(w.map(r => r.player)))}</span>`
         : best ? `${tok(best.player, 's')}<span>${esc(best.player)}</span>` : '<span style="color:var(--ink2)">No winner logged</span>';
       const top = Math.max(...w.map(r => (r.score == null ? -Infinity : r.score)));
-      const sub = w.length ? `${esc(listAnd(w.map(r => factionInfo(r.faction).short)))}, ${esc(WIN_LABEL[g.winType].toLowerCase())} win${Number.isFinite(top) ? ` with ${esc(top)}` : ''}` : best ? `${ordinal(best.place)} as ${esc(factionInfo(best.faction).short)}` : '';
+      const sub = w.length ? `${esc(listAnd(w.map(facShort)))}, ${esc(WIN_LABEL[g.winType].toLowerCase())} win${Number.isFinite(top) ? ` with ${esc(top)}` : ''}` : best ? `${ordinal(best.place)} as ${esc(facShort(best))}` : '';
       const myRow = mine && g.rows.find(r => r.player === mine);
-      const myLine = myRow && !myRow.win ? `<div class="sub">You: ${ordinal(myRow.place)} as ${esc(factionInfo(myRow.faction).short)}</div>` : '';
+      const myLine = myRow && !myRow.win ? `<div class="sub">You: ${ordinal(myRow.place)} as ${esc(facShort(myRow))}</div>` : '';
       const edge = w.map(r => factionInfo(r.faction).color);
       const edgeStyle = edge.length ? ` style="--e1:${edge[0]};--e2:${edge[edge.length - 1]}"` : '';
       return `<a class="gitem${edge.length ? ' edged' : ''}" href="${link('game', g.key)}"${edgeStyle}><span class="gno">${esc(g.id)}<small>Game</small></span>
@@ -1538,8 +1696,8 @@
     if (!g) return back + '<div class="empty"><h2>Game not found</h2><p>It may have been renumbered in the sheet.</p></div>';
     if (g.live) {
       const d = dayOf(g);
-      return back + `<header class="lt" style="margin-top:4px">${trail(6)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${g.start ? `Started ${esc(fmtDateLong(g.start))}, now on day ${d}` : 'In progress'}${g.map ? `. Playing on ${esc(g.map)}` : ''}</p></div></header>
-      <div class="card">${vis(g).map(r => `<a class="result" style="grid-template-columns:auto 1fr" href="${link('player', r.player)}">${tok(r.player)}<span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}</span></span></a>`).join('')}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
+      return back + `<header class="lt" style="margin-top:4px">${trail(6)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${g.start ? (d ? `Started ${esc(fmtDateLong(g.start))}, now on day ${d}` : `Starts ${esc(fmtDateLong(g.start))}`) : 'In progress'}${g.map ? `. Playing on ${esc(g.map)}` : ''}</p></div></header>
+      <div class="card">${vis(g).map(r => `<a class="result" style="grid-template-columns:auto 1fr" href="${link('player', r.player)}">${tok(r.player)}<span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(facName(r))}</span></span></a>`).join('')}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
       <p class="hint" style="margin:12px 2px">Results appear once the winner and finish date are in the sheet.</p>`;
     }
     const when = g.start && g.end && g.days > 0
@@ -1594,7 +1752,7 @@
     const frow = f => `<a class="frow" href="${link('faction', f.info.name)}">${ftok(f.info.name)}<div><div class="nm">${esc(f.info.name)}</div><div class="meta">${plural(f.plays, 'game')}, average ${fmt1(f.avg)}${f.topBy ? `, mostly ${esc(f.topBy[0])}` : ''}</div>
       <div class="bar mini"><i class="w" style="width:${pct(f.wins, f.plays)}%"></i></div></div><div class="pct">${pct(f.wins, f.plays)}%<span>${plural(f.wins, 'win')}</span></div></a>`;
     // By type: militant factions, then insurgent, each with the group's overall win rate.
-    const frows = fSort !== 'type' ? played.map(frow).join('') : FACTION_TYPES.map(([type, label]) => {
+    const frows = fSort !== 'type' ? played.map(frow).join('') : [...FACTION_TYPES, [undefined, 'Not a Root faction']].map(([type, label]) => {
       const group = played.filter(f => f.info.type === type);
       if (!group.length) return '';
       const plays = group.reduce((a, f) => a + f.plays, 0), wins = group.reduce((a, f) => a + f.wins, 0);
@@ -1669,7 +1827,7 @@
     const m = M();
     if (!m.margins.length) return '';
     const avg = list => list.reduce((a, b) => a + b, 0) / list.length;
-    const line = x => `<a class="kv cg" href="${link('game', x.g.key)}"><span>Game ${esc(x.g.id)}: ${esc(x.winner.player)} beat ${esc(x.runner.player)}<br><small>${x.winner.score}–${x.runner.score}${x.g.map ? ` on ${esc(x.g.map)}` : ''}, ${esc(x.winner.faction)}</small></span><span class="val">${x.v ? `by ${x.v}` : 'same score'}</span></a>`;
+    const line = x => `<a class="kv cg" href="${link('game', x.g.key)}"><span>Game ${esc(x.g.id)}: ${esc(x.winner.player)} beat ${esc(x.runner.player)}<br><small>${x.winner.score}–${x.runner.score}${x.g.map ? ` on ${esc(x.g.map)}` : ''}, ${esc(facName(x.winner))}</small></span><span class="val">${x.v ? `by ${x.v}` : 'same score'}</span></a>`;
     const newest = (a, b) => (b.g.seq ?? 0) - (a.g.seq ?? 0);
     const close = m.margins.filter(x => x.v <= 2).sort((a, b) => (a.v - b.v) || newest(a, b));
     const closest = close.length ? close.slice(0, 3) : [...m.margins].sort((a, b) => (a.v - b.v) || newest(a, b)).slice(0, 1);
@@ -1765,7 +1923,7 @@
     const done = seasonDone(yr);
     const title = yr === 'all' ? 'All time' : `${yr} ${done ? 'in review' : 'so far'}`;
     const slides = [];
-    const fUsed = m.factions.filter(f => f.plays).length, mUsed = m.maps.filter(x => x.games).length;
+    const fUsed = m.factions.filter(f => f.plays && !f.info.unknown).length, mUsed = m.maps.filter(x => x.games && MAPS.includes(x.name)).length;
     const byPeriod = new Map();
     if (yr === 'all') m.months.forEach((c, k) => byPeriod.set(k.slice(0, 4), (byPeriod.get(k.slice(0, 4)) || 0) + c));
     else MON.forEach((label, i) => byPeriod.set(label, m.months.get(`${yr}-${pad(i + 1)}`) || 0));
@@ -1773,7 +1931,7 @@
     const bars = `<div class="s-bars" aria-hidden="true">${[...byPeriod].map(([label, c]) => `<span><i style="height:${c ? Math.max(8, Math.round((c / most) * 100)) : 4}%" class="${c ? '' : 'none'}"></i><small>${esc(yr === 'all' ? label : label.charAt(0))}</small></span>`).join('')}</div>`;
     const picked = new Set(m.factions.filter(f => f.plays).map(f => f.info.name));
     const toks = `<div class="s-toks" aria-hidden="true">${FACTIONS.map(f => `<span class="${picked.has(f.name) ? '' : 'off'}">${ftok(f.name, 's')}</span>`).join('')}</div>`;
-    slides.push({ title, art: bars + toks, big: String(n), label: n === 1 ? 'game of Root' : 'games of Root', lines: [`Played across ${plural(m.months.size, 'month')}`, `${fUsed} of 13 factions picked`, `${mUsed} of ${MAPS.length} maps used`] });
+    slides.push({ title, art: bars + toks, big: String(n), label: n === 1 ? 'game of Root' : 'games of Root', lines: [m.months.size ? `Played across ${plural(m.months.size, 'month')}` : '', `${fUsed} of 13 factions picked`, `${mUsed} of ${MAPS.length} maps used`].filter(Boolean) });
 
     const playerSlide = p => ({ title: p.name === mine ? 'Your year' : `${p.name}'s year`, player: p.name, accent: colour(p.name), big: String(p.wins), label: `${p.wins === 1 ? 'win' : 'wins'} from ${plural(p.played, 'game')}`,
       lines: [p.rank ? `${ordinal(p.rank)} in the standings, ${SCORE_WORD} ${fmt1(p.league)}` : 'Not ranked yet', `${pct(p.wins, p.played)}% of games won`, p.favourite ? `Favourite faction: ${p.favourite.faction}` : 'No favourite faction yet', `Best run: ${plural(p.bestStreak, 'win')} in a row`, `${p.badgeCount} of ${BADGES.length} badges`] });
@@ -1803,7 +1961,7 @@
       const others = x.g.rows.filter(r => r !== w && r.score != null && !r.hidden);
       slides.push({ title: yr === 'all' ? 'Game of all time' : done ? 'Game of the year' : 'Game of the year so far', big: `Game ${x.g.id}`, word: true, player: w.player, accent: colour(w.player),
         label: x.v ? `won by ${plural(x.v, 'point')}` : 'won on the same score',
-        lines: [`${w.player} beat ${x.runner.player}, ${w.score} to ${x.runner.score}`, `${w.player} as ${factionInfo(w.faction).short}${x.g.map ? ` on ${x.g.map}` : ''}`,
+        lines: [`${w.player} beat ${x.runner.player}, ${w.score} to ${x.runner.score}`, `${w.player} as ${facShort(w)}${x.g.map ? ` on ${x.g.map}` : ''}`,
           others.length >= 2 && others.length === x.g.rows.length - 1 ? `All ${x.g.rows.length} players within ${plural(x.spread, 'point')}` : '', x.g.days ? `Took ${took(x.g)}, finished ${fmtDate(x.g.date)}` : fmtDate(x.g.date)] });
     }
     const tt = m.winTypeTotals;
@@ -1813,7 +1971,7 @@
     if (timed.some(x => x.days > 0)) {
       const long = [...timed].sort((a, b) => b.days - a.days)[0];
       const avg = timed.reduce((a, x) => a + x.days, 0) / timed.length;
-      slides.push({ title: 'Longest game', big: String(long.days), label: `days for game ${long.id}`, accent: '#9FC9D8', lines: [`${fmtDate(long.start)} to ${fmtDate(long.end)}`, long.winners.length ? `Won by ${listAnd(long.winners.filter(r => !r.hidden).map(r => r.player))}` : '', `Average game: ${fmt1(avg)} days`] });
+      slides.push({ title: 'Longest game', big: String(long.days), label: `days for game ${long.id}`, accent: '#9FC9D8', lines: [`${fmtDate(long.start)} to ${fmtDate(long.end)}`, long.winners.some(r => !r.hidden) ? `Won by ${listAnd(long.winners.filter(r => !r.hidden).map(r => r.player))}` : '', `Average game: ${fmt1(avg)} days`] });
     }
 
     const busy = [...m.months.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -1904,7 +2062,8 @@
     const bg = x.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, L.bg[0]); bg.addColorStop(0.5, L.bg[1]); bg.addColorStop(1, L.bg[2]);
     x.fillStyle = bg; x.fillRect(0, 0, W, H);
-    const accent = spec.accent || '#F2B84B';
+    // Six-digit colours only, so a transparency can be added to them.
+    const accent = (c => { const h = String(c).replace('#', ''); return '#' + (h.length === 3 || h.length === 4 ? h.slice(0, 3).split('').map(x => x + x).join('') : h.slice(0, 6)); })(spec.accent || '#F2B84B');
     const glow = x.createRadialGradient(W * 0.85, 0, 0, W * 0.85, 0, 900);
     glow.addColorStop(0, accent + L.glow.toString(16)); glow.addColorStop(1, 'rgba(0,0,0,0)');
     x.fillStyle = glow; x.fillRect(0, 0, W, H);
@@ -1970,7 +2129,7 @@
     return {
       title: `Game ${g.id}`,
       subtitle: `${dateRange(g)}${g.map ? `${g.days > 0 ? ',' : ''} on ${g.map}` : ''}`,
-      rows: vis(g).map(r => ({ name: r.player, letter: r.player.charAt(0).toUpperCase(), colour: colour(r.player), detail: r.faction, right: r.score != null ? String(r.score) : r.win ? `${WIN_LABEL[r.winType]} win` : '–', sub: r.win && r.score != null ? `${WIN_LABEL[r.winType]} win` : '', highlight: r.win })),
+      rows: vis(g).map(r => ({ name: r.player, letter: r.player.charAt(0).toUpperCase(), colour: colour(r.player), detail: facName(r), right: r.score != null ? String(r.score) : r.win ? `${WIN_LABEL[r.winType]} win` : '–', sub: r.win && r.score != null ? `${WIN_LABEL[r.winType]} win` : '', highlight: r.win })),
       foot: g.notes.join(' ').slice(0, 90) || (g.year ? `Root, ${g.year} season` : 'Root'),
     };
   }
@@ -1987,8 +2146,8 @@
     sheet.className = 'sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', 'Share image');
     sheet.innerHTML = `<div class="inner"><img alt="${esc(title)}" src="${url}"><p>Press and hold the image to save or share it.</p>
       <a class="btn" download="${esc(name)}" href="${url}">${ICON.share}Download image</a><button class="btn ghost" data-act="close-sheet">Close</button></div>`;
-    sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-act="close-sheet"]')) { sheet.remove(); URL.revokeObjectURL(url); } });
-    document.body.appendChild(sheet);
+    sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-act="close-sheet"]')) { sheet.remove(); URL.revokeObjectURL(url); sheetClosed(); } });
+    openSheet(sheet);
   }
 
   /* ---------- Whose phone ---------- */
@@ -2003,8 +2162,8 @@
       <div class="rows">${names.map(n => `<button class="row" data-act="set-me" data-name="${esc(n)}" style="grid-template-columns:auto 1fr auto"><span class="who">${tok(n)}<span class="nm">${esc(n)}</span></span><span></span>${n === cur ? '<span class="pill win">Selected</span>' : ''}</button>`).join('')}
       <button class="row" data-act="set-me" data-name="" style="grid-template-columns:1fr auto"><span class="nm" style="color:var(--ink2)">No one in particular</span>${!cur ? '<span class="pill win">Selected</span>' : ''}</button></div>
       <button class="btn ghost" data-act="close-sheet" style="margin-top:14px">Done</button></div>`;
-    sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-act="close-sheet"]')) sheet.remove(); });
-    document.body.appendChild(sheet);
+    sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-act="close-sheet"]')) { sheet.remove(); sheetClosed(); } });
+    openSheet(sheet);
   }
   function setMe(name) {
     store.set(STORE.me, name || null);
@@ -2111,11 +2270,22 @@
   });
   document.addEventListener('keydown', e => {
     if (e.target.closest && e.target.closest('input, select, textarea')) return;
+    if (document.querySelector('.sheet')) return;
     if (e.key === 'ArrowRight') goToPlayer(1);
     if (e.key === 'ArrowLeft') goToPlayer(-1);
   });
 
-  const closeSheets = () => document.querySelectorAll('.sheet').forEach(el => el.remove());
+  // Pop-up panels: focus moves into them when they open and back to where it was when they close.
+  let sheetFrom = null;
+  const openSheet = sheet => {
+    sheetFrom = document.activeElement;
+    sheet.setAttribute('aria-modal', 'true');
+    document.body.appendChild(sheet);
+    const first = sheet.querySelector('button, a[href]');
+    if (first) first.focus();
+  };
+  const sheetClosed = () => { if (sheetFrom && document.contains(sheetFrom)) sheetFrom.focus({ preventScroll: true }); sheetFrom = null; };
+  const closeSheets = () => { const open = document.querySelectorAll('.sheet'); open.forEach(el => el.remove()); if (open.length) sheetClosed(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); });
 
   window.addEventListener('hashchange', () => {
@@ -2125,6 +2295,9 @@
     const y = state.scroll[location.hash];
     window.scrollTo(0, y || 0);
     state.lastHash = location.hash;
+    // Tell screen readers which page opened, without reading the whole page out.
+    const h1 = document.querySelector('#view h1'), say = document.getElementById('announce');
+    if (say) say.textContent = h1 ? h1.textContent : '';
   });
 
   let jumpTick = false, jumpHold = 0;

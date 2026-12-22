@@ -60,6 +60,13 @@ Add one row per player to the **Games** tab (the Google Sheets app on your phone
 - The start and finish dates and the map only need to go on the first row of the game.
 - Only winners get a result. In a coalition, both players get **Won (coalition)**. The one exception is a Hidden player (see below), whose result is their place, like `3rd`.
 - Put in the winner's score for a points win, and both scores for a coalition. Game pages, the games list and shared images show the winning score with how it was won under it. Leave the score blank for a dominance winner.
+- Names don't need matching capitals: "james" and "James" are the same player, shown as spelt in `config.js` (or as first typed).
+- Factions can be full names, short names or nicknames in any capitals ("cats", "Eyrie", "otters"), and a small typo still matches: "Marquis de Cat" counts as Marquise de Cat. Anything that isn't close to a faction shows as its own grey faction, so it's easy to spot and fix.
+- For the Vagabond, pick its character in the Faction column, like **Vagabond (Tinker)**. All 12 are in the template's dropdown: Thief, Tinker, Ranger, Vagrant, Arbiter, Scoundrel, Adventurer, Harrier, Ronin, Cheat, Gladiator and Jailor. "Vagabond - Tinker", "Tinker Vagabond", just "Tinker" or "Tinkerer" work too. Plain **Vagabond** still works, for older games or when you don't know.
+- If a player is listed twice in the same game, only their first row counts.
+- Dates can be typed as 2027-01-05, 5/1/2027, 5 Jan 2027 or January 5, 2027. A date that doesn't exist, like 31/02/2027, is ignored.
+- A game's rows should sit together. Its dates and map can go on any of its rows, though the first row is tidiest.
+- Results can be Won, W, Won (dominance), Dominance, Won (coalition) or Coalition. The template's dropdowns warn about anything not on their lists but let you keep it.
 - Don't rename the Games tab or change its first row.
 
 ### Games in progress
@@ -99,7 +106,7 @@ Replace the files in the repository. Everyone gets the new version the next time
 
 ## Someone who doesn't want stats kept
 
-Add a row with the game number, **Hidden** as the player and their finishing place in the Result column, like `3rd`. If they won, put `Won` instead. Leave everything else blank: no faction, no score. Anything else on that row is ignored.
+Add a row with the game number, **Hidden** as the player and their finishing place in the Result column, like `3rd`. If they won, put `Won` instead. Leave everything else blank: no faction, no score. Its faction and notes are ignored. A score on a Hidden row is only used to place them if no place is given.
 
 | Game | Started | Finished | Player | Faction | Result | Score | Map | Notes |
 |---|---|---|---|---|---|---|---|---|
@@ -134,7 +141,7 @@ Wins, win rate, average score, finishes and records are all still on each player
 
 ## Game pages
 
-Each finished game shows everyone's place, faction and score, with the league points they got under the score. The top of the page takes on the winning faction's colour, and the map's badge sits beside the title. Under the result, **After this game** shows who moved up or down the table and by how much, any records broken, and every badge earned in that game. It follows the season picker, so in All time it shows the all-time table.
+Each finished game shows everyone's place, faction and score, with the league points they got under the score. The top of the page takes on the winning faction's colour, and the map's badge sits beside the title. Under the result, **After this game** shows how each player in that game moved in the table and by how much, any records broken, and every badge earned in that game. It follows the season picker, so in All time it shows the all-time table.
 
 Form everywhere (standings, player pages, Compare) is the last five games as small numbered circles: the place each one finished, with gold for a win.
 
@@ -166,6 +173,8 @@ The Recap tab has a **season timeline** under the slides: the season's first gam
 Tap any faction (on Stats, in matchups or in a player's Factions list) to open its **faction page**: games, win rate and average score, its highest score, who plays it most and wins most with it, how it wins, its form, its score spread, everyone who's played it, how it does on each map, its matchups and every game it's been in.
 
 **Form** on a faction page shows its last 10 games as dots, oldest first, each with the place it finished; gold is a win, and you can tap a dot to open that game. Once a faction has 6 games, it compares wins in the first half of its games with the second half and says whether it's winning more, winning less or steady (both halves are the same size, so with an odd number the middle game is left out). Steady means the gap is under 10%.
+
+The **Vagabond's page** also has **Characters**: games, average score and win rate for each character, best first, plus how many games were logged without one and which characters haven't been played. Everywhere else the character is part of the Vagabond: faction stats, matchups, line-ups, badges and the map grid all count it as the Vagabond, and game pages, the games list, records and shared images show which one it was.
 
 **Maps** on a faction page lists each map it's been played on, with games, average score and win rate, best win rate first, and names any map your group has played that it hasn't been on yet.
 
