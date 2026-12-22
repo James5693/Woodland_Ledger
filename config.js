@@ -1,4 +1,4 @@
-// Woodland Ledger settings — the only file you need to edit.
+// Crown of the Woods settings — the only file you need to edit.
 window.LEDGER_CONFIG = {
   // Paste your Google Sheet's "Publish to web" CSV link between the quotes.
   // Leave it empty to see the app with sample games.

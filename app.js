@@ -1,4 +1,4 @@
-/* Woodland Ledger: a Root season tracker that reads a published Google Sheet. */
+/* Crown of the Woods: a Root season tracker that reads a published Google Sheet. */
 (() => {
   'use strict';
 
@@ -112,7 +112,13 @@
     chev: svg('<path d="M9 5l7 7-7 7"/>', 2),
     up: svg('<path d="M4 17l6-6 4 4 6-7"/><path d="M15 8h5v5"/>', 2),
     down: svg('<path d="M4 7l6 6 4-4 6 7"/><path d="M15 16h5v-5"/>', 2),
-    steady: svg('<path d="M4 12h16"/><path d="M16 8l4 4-4 4"/>', 2),
+    crown: '<svg viewBox="0 0 34 20" aria-hidden="true"><path d="M3 18V7l7 5 7-10 7 10 7-5v11z" fill="currentColor"/><circle cx="3" cy="6" r="2.2" fill="currentColor"/><circle cx="17" cy="2.6" r="2.2" fill="currentColor"/><circle cx="31" cy="6" r="2.2" fill="currentColor"/></svg>',
+    level: svg('<path d="M4 12h16"/><path d="M16 8l4 4-4 4"/>', 2),
+    style: svg('<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
+    spread: svg('<path d="M5 20V12M10 20V6M15 20V10M20 20V15"/>', 2),
+    factions: svg('<path d="M12 3.5l7 2.5v5.5c0 4.2-3 7.6-7 9-4-1.4-7-4.8-7-9V6z"/>'),
+    medal: svg('<circle cx="12" cy="14.5" r="5"/><path d="M9 9.8L6.5 3.5h4L12 7l1.5-3.5h4L15 9.8"/>'),
+    clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
     compare: svg('<path d="M7 4v16M17 4v16"/><path d="M3 8l4-4 4 4"/><path d="M13 16l4 4 4-4"/>', 1.9),
     person: svg('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/>', 1.9),
     first: svg('<path d="M6 21V4"/><path d="M6 4h11l-2.2 4L17 12H6"/>'),
@@ -444,15 +450,22 @@
     };
     // First time: note the game. A repeatable badge earned again in a later game adds to its count.
     const timeline = [];
-    const moment = (g, icon, html, extra) => timeline.push({ g, icon, html, extra: extra || '' });
+    // What each game changed: table moves, badges earned and moments, for its page.
+    const gameNotes = new Map();
+    const noteFor = g => { if (!gameNotes.has(g.key)) gameNotes.set(g.key, { moves: [], badges: [], moments: [] }); return gameNotes.get(g.key); };
+    const moment = (g, icon, html, extra, kind) => {
+      timeline.push({ g, icon, html, extra: extra || '' });
+      if (kind !== 'badge') noteFor(g).moments.push({ icon, html });
+    };
     const earn = (p, id, g) => {
       const e = p.badges[id];
       let got = false;
       if (!e) { p.badges[id] = { game: g, last: g, count: 1 }; got = true; }
       else if (REPEATABLE.has(id) && e.last !== g) { e.count++; e.last = g; got = true; }
+      if (got) noteFor(g).badges.push({ player: p.name, id, count: p.badges[id].count });
       if (got && TIMELINE_BADGES.has(id)) {
         const b = BADGES.find(x => x.id === id), n = p.badges[id].count;
-        moment(g, id, `<b>${esc(p.name)}</b> earns ${esc(b.name)}${n > 1 ? ` <span class="times">×${n}</span>` : ''}`, b.desc);
+        moment(g, id, `<b>${esc(p.name)}</b> earns ${esc(b.name)}${n > 1 ? ` <span class="times">×${n}</span>` : ''}`, b.desc, 'badge');
       }
     };
     // Group records as they're broken, and who's top of the table.
@@ -470,6 +483,7 @@
     const today = new Date();
     for (const [gi, g] of games.entries()) {
       const before = standingsNow();
+      const scoreBefore = new Map(g.rows.filter(r => !r.hidden).map(r => { const q = players.get(r.player); return [r.player, q && q.scored ? leagueScore(q) : null]; }));
       const lastPlace = Math.max(...g.rows.map(r => r.place || 0));
       const pointsWin = g.winners.length === 1 && g.winners[0].winType === 'points' && g.winners[0].score != null ? g.winners[0] : null;
       const ru = pointsWin ? runnerUp(g) : null;
@@ -492,7 +506,7 @@
         if (r.points != null) { p.points += r.points; p.scored++; inc(p.finishes, r.place); }
         inc(p.fPlays, r.faction); p.fLast.set(r.faction, g.seq);
         if (g.map) p.maps.add(g.map);
-        p.results.push(r.win);
+        p.results.push({ win: r.win, place: r.place, g });
         if (r.win) {
           p.wins++; inc(p.fWins, r.faction); p.winTypes[r.winType]++;
           p.streak++; p.bestStreak = Math.max(p.bestStreak, p.streak);
@@ -595,6 +609,10 @@
 
       // The table after this game
       const after = standingsNow();
+      noteFor(g).moves = g.rows.filter(r => !r.hidden).map(r => {
+        const q = P(r.player);
+        return { name: r.player, was: before.ranks.get(r.player) || null, now: after.ranks.get(r.player) || null, from: scoreBefore.get(r.player), to: q.scored ? leagueScore(q) : null };
+      });
       const top = [...after.ranks].filter(([, rk]) => rk === 1).map(([n]) => n).sort();
       if (top.length && (g.seq === 5 || (g.seq > 5 && top.join('|') !== leaders))) {
         const who = `<b>${esc(listAnd(top))}</b>`;
@@ -757,7 +775,7 @@
     const inViewTl = new Set(games);
     const tl = timeline.filter(x => inViewTl.has(x.g)).sort((a, b) => a.g.seq - b.g.seq);
     const model = { margins };
-    return { goty: gameOfTheYear(model), timeline: tl, games, players, board, ranked: board.filter(p => p.rank), tieNotes, factions, matchups, margins, winScores, maps, series, winTypeTotals, top, months, recentBadges, records };
+    return { goty: gameOfTheYear(model), timeline: tl, gameNotes, games, players, board, ranked: board.filter(p => p.rank), tieNotes, factions, matchups, margins, winScores, maps, series, winTypeTotals, top, months, recentBadges, records };
   }
 
   /* ---------- State ---------- */
@@ -843,13 +861,41 @@
   }
 
   /* ---------- Shared pieces ---------- */
+  // A few clearings joined by dotted paths, like the board, drawn faintly behind a page title.
+  const TRAILS = [
+    [[150, 22, 10], [198, 46, 7], [116, 62, 7], [172, 78, 6]],
+    [[128, 26, 8], [178, 16, 10], [206, 60, 7], [150, 74, 8]],
+    [[166, 14, 7], [130, 46, 9], [192, 58, 8], [104, 76, 6]],
+    [[140, 32, 9], [198, 22, 7], [178, 74, 8], [116, 78, 6]],
+  ];
+  const TRAIL_LINKS = [[0, 1], [0, 2], [1, 3], [2, 3]];
+  function trail(n) {
+    const pts = TRAILS[n % TRAILS.length];
+    const lines = TRAIL_LINKS.map(([a, b]) => `<line x1="${pts[a][0]}" y1="${pts[a][1]}" x2="${pts[b][0]}" y2="${pts[b][1]}"/>`).join('');
+    const rings = pts.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('');
+    return `<svg class="trail" viewBox="0 0 220 90" aria-hidden="true"><g class="tl-paths">${lines}</g><g class="tl-rings">${rings}</g></svg>`;
+  }
   const tok = (name, size = '') => `<span class="tok ${size}" style="--c:${colour(name)}" aria-hidden="true">${esc(String(name).trim().charAt(0).toUpperCase())}</span>`;
   const ftok = (faction, size = '') => {
     const f = factionInfo(faction);
     return `<span class="ftok ${size}${isLight(f.color) ? ' dark' : ''}" style="--c:${f.color}" title="${esc(f.name)}" aria-hidden="true">${esc(f.mono)}</span>`;
   };
-  const mtok = map => { const c = MAP_COLOURS[map] || '#7A8077'; return `<span class="ftok mtok${isLight(c) ? ' dark' : ''}" style="--c:${c}" aria-hidden="true">${esc(String(map).charAt(0).toUpperCase())}</span>`; };
-  const formDots = results => `<span class="form" role="img" aria-label="Last ${results.length}: ${results.map(w => (w ? 'win' : 'loss')).join(', ')}">${results.map(w => `<i class="${w ? 'w' : ''}"></i>`).join('')}</span>`;
+  // Each map's badge has a small picture, so it can't be mistaken for a player's letter.
+  const MAP_ICONS = {
+    Autumn: '<path d="M6 18c0-7 5-12 13-12 0 8-5 13-12 13"/><path d="M6 18l7-7"/>',
+    Winter: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>',
+    Lake: '<path d="M3 9c3-2 6 2 9 0s6 2 9 0M3 15c3-2 6 2 9 0s6 2 9 0"/>',
+    Mountain: '<path d="M2.5 19l6.5-11 4 6 3-4 5.5 9z"/>',
+    Marsh: '<path d="M6 20c0-5 1-9 3-12M12 20V6M18 20c0-5-1-9-3-12M4 20h16"/>',
+    Gorge: '<path d="M3 6h5l4 12 4-12h5"/>',
+  };
+  const mtok = map => {
+    const c = MAP_COLOURS[map] || '#7A8077';
+    const inner = MAP_ICONS[map] ? svg(MAP_ICONS[map], 2.2) : esc(String(map).charAt(0).toUpperCase());
+    return `<span class="ftok mtok${isLight(c) ? ' dark' : ''}" style="--c:${c}" title="${esc(map)}" aria-hidden="true">${inner}</span>`;
+  };
+  // A player's last few results as small circles with the place they finished; gold is a win.
+  const formDots = list => `<span class="fmini" role="img" aria-label="Last ${list.length}: ${list.map(x => (x.win ? 'won' : x.place ? ordinal(x.place) : 'no place')).join(', ')}">${list.map(x => `<i class="${x.win ? 'w' : x.place === 2 ? 'p2' : ''}">${x.win ? 1 : x.place || '–'}</i>`).join('')}</span>`;
   const you = n => (n === me() ? ' (you)' : '');
   // A winner with a score shows the score with how they won under it; a dominance win has no score, so it shows a pill.
   const resultLabel = r => (r.win
@@ -885,7 +931,7 @@
   /* ---------- Home ---------- */
   function viewHome() {
     const m = M();
-    const head = `<header class="lt"><div><h1>Woodland Ledger</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}<span id="updated">${esc(updatedText())}</span></p></div>
+    const head = `<header class="lt"><div><h1>Crown of the Woods</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}<span id="updated">${esc(updatedText())}</span></p></div>
       <div style="display:flex;gap:8px"><button class="iconbtn" data-act="who" aria-label="Choose whose phone this is">${ICON.person}</button>${DEMO ? '' : `<button class="iconbtn${state.loading ? ' spin' : ''}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button>`}</div></header>`;
     if (!m) return head + banner() + (state.loading ? '' : askWho() + emptyState());
     if (!m.games.length) return head + banner() + askWho() + inProgress() + (state.live.length ? '<div class="empty"><h2>No results yet</h2><p>Standings appear here once a game has a winner.</p></div>' : emptyState());
@@ -895,7 +941,7 @@
   function liveItem(g) {
     const d = dayOf(g);
     return `<a class="gitem" href="${link('game', g.key)}"><span class="gno">${esc(g.id)}<small>Game</small></span>
-      <span><span class="win"><span class="pill live">In progress</span></span><div class="sub">${vis(g).map(r => esc(r.player) + (r.player === me() ? ' (you)' : '')).join(', ')}</div><div class="others">${vis(g).map(r => ftok(r.faction, 's')).join('')}</div></span>
+      <span><span class="win"><span class="pill live">In progress</span></span><div class="pairs">${vis(g).map(r => `<span class="pair">${tok(r.player, 's')}<span>${esc(r.player === me() ? 'You' : r.player)}</span>${ftok(r.faction, 's')}</span>`).join('')}</div></span>
       <span class="when">${d ? `Day ${d}` : 'Not started'}${g.map ? `<br>${esc(g.map)}` : ''}</span></a>`;
   }
 
@@ -942,7 +988,7 @@
       + extra.filter(e => b[e[2]]).map(([x, y, i]) => line({ x, y }, spots[i], 0.5)).join('');
     const dots = extra.filter(e => b[e[2]]).map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="1.6" ry="2.4"/>`).join('');
     const clearings = b.map((p, i) => `<a class="clearing ${spots[i].cls}" href="${link('player', p.name)}" style="left:${spots[i].x}%;top:${spots[i].y}%" aria-label="${esc(ordinal(p.rank))}: ${esc(p.name)}, ${SCORE_WORD} ${fmt1(p.league)}">
-        <span class="ring">${tok(p.name, spots[i].size)}</span><span class="nm">${esc(p.name)}</span><span class="wn">${fmt1(p.league)}</span></a>`).join('');
+        ${p.rank === 1 ? `<span class="crown">${ICON.crown}</span>` : ''}<span class="ring">${tok(p.name, spots[i].size)}</span><span class="nm">${esc(p.name)}</span><span class="wn">${fmt1(p.league)}</span></a>`).join('');
     return `<div class="podium${state.intro ? ' intro' : ''}"><svg class="paths" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <g stroke="rgba(240,242,232,.24)" stroke-width="1.6" stroke-dasharray="2 6" stroke-linecap="round" fill="none">${lines}</g>
       <g fill="rgba(240,242,232,.14)">${dots}</g></svg>${clearings}</div>`;
@@ -963,7 +1009,7 @@
     const m = M();
     const row = p => `<li><a class="row" href="${link('player', p.name)}">
       <span class="rank">${p.rank || '–'}</span>
-      <span class="who">${tok(p.name)}<span><span class="nm">${esc(p.name)}${p.name === me() ? ' <span class="pill" style="font-size:11px;padding:1px 7px">You</span>' : ''}</span><br><span class="meta">${plural(p.played, 'game')}, ${plural(p.wins, 'win')}${GHOST ? `, ${fmt1(p.avgPoints)} a game` : ''}</span> ${formDots(p.form)}</span></span>
+      <span class="who">${tok(p.name)}<span><span class="nm">${esc(p.name)}${p.name === me() ? ' <span class="pill" style="font-size:11px;padding:1px 7px">You</span>' : ''}</span><br><span class="meta">${plural(p.wins, 'win')}, ${fmt1(p.avgPoints)} a game</span><span class="formline">${formDots(p.form)}</span></span></span>
       <span class="num"><b>${fmt1(p.league)}</b><span>${GHOST ? 'score' : 'pts a game'}</span></span></a></li>`;
     const rule = `${PTS.map(fmtPts).join(', ')} points for ${PTS.length === 4 ? '1st to 4th' : `1st to ${ordinal(PTS.length)}`} in each game.${GHOST ? ` The score is your average, with everyone starting on ${plural(GHOST, 'game')} of ${fmtPts(BASE)} points.` : ' Ranked by average points a game.'}`;
     const notes = m.tieNotes.length ? `<p class="hint tie-note">${m.tieNotes.map(esc).join(' ')}</p>` : '';
@@ -974,7 +1020,7 @@
   function viewPoints() {
     const sizes = [...new Set([PTS.length, 2, 3, 4, 5, 6])].sort((a, b) => a - b);
     const table = sizes.map(n => `<div class="kv"><span>${n} players</span><span class="val">${Array.from({ length: n }, (_, i) => fmtPts(pointsFor(i + 1, n))).join(', ')}</span></div>`).join('');
-    return `<a class="back" href="#/home">${ICON.back}Home</a><header class="lt" style="margin-top:4px"><div><h1>How the table works</h1></div></header>
+    return `<a class="back" href="#/home">${ICON.back}Home</a><header class="lt" style="margin-top:4px">${trail(2)}<div><h1>How the table works</h1></div></header>
       <div class="card padded"><p style="margin:0 0 10px">Every finished game gives each player points for where they finished. The table ranks everyone by their average points a game, so playing more games doesn't help or hurt you.</p>
       <p style="margin:0 0 10px">Players who finish level share the points for the places they cover. Two coalition winners in a four-player game each get ${fmtPts((pointsFor(1, 4) + pointsFor(2, 4)) / 2)}, for example.</p>
       <p style="margin:0 0 10px">If players are level on score, as shown to one decimal place, whoever has finished ahead of the other more often in games they've both played goes higher. If that's level too, they share the place.</p>
@@ -987,9 +1033,36 @@
       <section class="sec"><h2>Points by finishing place</h2><p class="hint">From 1st place down. 1st and last always get the same points, and the places between are spread evenly.</p><div class="card">${table}</div></section>`;
   }
 
+  // Each player's finish: name (with how they won), faction, then their score with the league points under it.
   function gameResults(g) {
     return vis(g).map(r => `<a class="result${r.win ? ' won' : ''}" href="${link('player', r.player)}"><span class="place">${r.place}</span>${tok(r.player)}
-      <span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}${r.points != null ? `<span class="pts">${fmtPts(r.points)} pts</span>` : ''}</span></span>${resultLabel(r)}</a>`).join('');
+      <span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span>${r.win ? `<span class="wtag">${esc(WIN_LABEL[r.winType])} win</span>` : ''}<span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}</span></span>
+      <span class="gsc">${r.score != null ? `<b>${esc(r.score)}</b>` : ''}${r.points != null ? `<small>${fmtPts(r.points)} pts</small>` : ''}</span></a>`).join('');
+  }
+
+  // What a game changed: who moved in the table, records and other moments, and badges earned.
+  function gameChanges(g) {
+    const n = M() && M().gameNotes.get(g.key);
+    if (!n) return '';
+    const order = new Map(vis(g).map((r, i) => [r.player, i]));
+    const moves = [...n.moves].filter(x => order.has(x.name)).sort((a, b) => order.get(a.name) - order.get(b.name)).map(x => {
+      const what = !x.now ? 'Not in the table yet'
+        : !x.was ? `Into the table at ${ordinal(x.now)}`
+          : x.now < x.was ? `Up to ${ordinal(x.now)}` : x.now > x.was ? `Down to ${ordinal(x.now)}` : `Stays ${ordinal(x.now)}`;
+      const dir = x.was && x.now ? (x.now < x.was ? 'up' : x.now > x.was ? 'down' : '') : '';
+      const d = x.from != null && x.to != null ? Math.round((x.to - x.from) * 10) / 10 : null;
+      return `<a class="mv" href="${link('player', x.name)}">${tok(x.name, 's')}<span><span class="nm">${esc(x.name)}${esc(you(x.name))}</span><span class="mv-what ${dir}">${dir ? ICON[dir] : ''}${what}</span></span>
+        <span class="mv-score"><b>${fmt1(x.to)}</b>${d != null ? `<small class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : d < 0 ? '−' : ''}${fmt1(Math.abs(d))}</small>` : ''}</span></a>`;
+    }).join('');
+    const moments = n.moments.filter(x => x.icon !== 'founder' && x.icon !== 'regular');
+    const badges = n.badges.filter(b => order.has(b.player));
+    const item = (icon, html, sub) => `<li><span class="ic">${ICON[icon] || ICON.first}</span><span><span>${html}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span></li>`;
+    const list = moments.map(x => item(x.icon, x.html)).join('') + badges.map(b => {
+      const def = BADGES.find(x => x.id === b.id);
+      return def ? item(b.id, `<b>${esc(b.player)}</b> earned ${esc(def.name)}${b.count > 1 ? ` <span class="times">×${b.count}</span>` : ''}`, def.desc) : '';
+    }).join('');
+    return `<section class="sec"><h2>After this game</h2><p class="hint">Places and scores in the ${state.year === 'all' ? 'all-time' : esc(state.year)} table.</p><div class="card">${moves}</div>
+      ${list ? `<ul class="gc-list card">${list}</ul>` : ''}</section>`;
   }
 
   function lastGame() {
@@ -1013,7 +1086,7 @@
   /* ---------- Players ---------- */
   function viewPlayer(name) {
     const m = M();
-    const head = `<header class="lt"><div><h1>Players</h1>${state.all.length ? `<p class="sub">${yearPicker()}</p>` : ''}</div></header>`;
+    const head = `<header class="lt">${trail(3)}<div><h1>Players</h1>${state.all.length ? `<p class="sub">${yearPicker()}</p>` : ''}</div></header>`;
     if (!m || !m.games.length) return head + banner() + emptyState();
     const chosen = name && m.players.has(name) ? name : (me() && m.players.has(me()) ? me() : m.board[0].name);
     const p = m.players.get(chosen);
@@ -1052,7 +1125,8 @@
     const badges = BADGE_GROUPS.map(badgeGroup).join('');
 
     // A folded section: its title and a one-line summary show until it's tapped open.
-    const fold = (key, title, tease, body) => `<details class="fold" data-fold="${key}"${state.open.has(key) ? ' open' : ''}><summary><span><h2>${title}</h2><span class="tease">${esc(tease)}</span></span>${ICON.chev}</summary><div class="fold-body">${body}</div></details>`;
+    const FOLD_ICON = { style: ICON.style, spread: ICON.spread, factions: ICON.factions, h2h: ICON.compare, badges: ICON.medal, recent: ICON.clock };
+    const fold = (key, title, tease, body) => `<details class="fold" data-fold="${key}"${state.open.has(key) ? ' open' : ''}><summary>${FOLD_ICON[key] ? `<span class="fic">${FOLD_ICON[key]}</span>` : ''}<span class="ftitle"><h2>${title}</h2><span class="tease">${esc(tease)}</span></span>${ICON.chev}</summary><div class="fold-body">${body}</div></details>`;
     const bestRival = m.board.filter(x => x.name !== chosen).map(x => ({ x, h: p.h2h.get(x.name) || { w: 0, l: 0, t: 0 } })).filter(o => o.h.w + o.h.l + o.h.t).sort((a, b) => (b.h.w - b.h.l) - (a.h.w - a.h.l))[0];
     const rivalTease = bestRival ? `Best record: ${bestRival.h.w}–${bestRival.h.l} against ${bestRival.x.name}` : 'No games together yet';
     const latestBadge = Object.entries(p.badges).sort((a, b) => (b[1].last.seq ?? 0) - (a[1].last.seq ?? 0))[0];
@@ -1078,7 +1152,7 @@
         ${GHOST ? `<div class="kv"><span>Average score</span><span class="val">${fmt1(p.avgScore)}</span></div>` : ''}
         <div class="kv"><span>Favourite faction</span><span class="val">${p.favourite ? `${ftok(p.favourite.faction, 's')}${esc(p.favourite.faction)}` : '–'}</span></div>
         <div class="kv"><span>Most wins as</span><span class="val">${p.bestFaction ? `${ftok(p.bestFaction.faction, 's')}${esc(p.bestFaction.faction)}` : '–'}</span></div>
-        <div class="kv"><span>How they win</span><span class="val types">${WIN_TYPES.map(([k, l]) => `<span class="pill">${l} ${p.winTypes[k]}</span>`).join('')}</span></div>
+        <div class="kv"><span>How they win</span><span class="val types">${WIN_TYPES.filter(([k]) => p.winTypes[k]).map(([k, l]) => `<span class="pill">${l} ${p.winTypes[k]}</span>`).join('') || '<span style="color:var(--ink2);font-weight:500">No wins yet</span>'}</span></div>
       </div></section>
       <section class="sec"><h2>Personal records</h2><p class="hint">${state.year === 'all' ? 'Across every season.' : `In ${esc(state.year)}.`} Tap one to see the game.</p><div class="card">${RECORDS.map(def => recordRow(def, p.rec[def.id])).join('')}</div></section>
       ${fold('style', 'Play style', style.title, style.body)}
@@ -1133,12 +1207,13 @@
   }
 
   // Scores sorted into ranges, for score spreads.
-  const SPREAD = [['Under 15', s => s < 15, '#4E6B58'], ['15 to 24', s => s >= 15 && s < 25, '#7FA36B'], ['25 to 29', s => s >= 25 && s < 30, '#C7B458'], ['30 or more', s => s >= 30, '#F2B84B']];
+  const SPREAD = [['Under 15', s => s < 15, '#3B5F86'], ['15 to 24', s => s >= 15 && s < 25, '#3E97A3'], ['25 to 29', s => s >= 25 && s < 30, '#8BC9A6'], ['30 or more', s => s >= 30, '#E4F2C6']];
+  const SPREAD_INK = ['#EAF1F7', '#F0F8F8', '#11261C', '#11261C'];
   const spreadOf = scores => SPREAD.map(([label, test, colour]) => ({ label, colour, n: scores.filter(test).length }));
   const median = list => { const s = [...list].sort((a, b) => a - b); const h = s.length >> 1; return s.length ? (s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2) : null; };
   function spreadBar(scores, label) {
     const b = spreadOf(scores), tot = scores.length;
-    return `<div class="split spread" role="img" aria-label="${esc(label)}: ${b.map(x => `${x.label} ${x.n}`).join(', ')}">${b.filter(x => x.n).map(x => `<i style="flex:${x.n};background:${x.colour}">${pct(x.n, tot) >= 12 ? `${pct(x.n, tot)}%` : ''}</i>`).join('')}</div>`;
+    return `<div class="split spread" role="img" aria-label="${esc(label)}: ${b.map(x => `${x.label} ${x.n}`).join(', ')}">${b.map((x, i) => ({ ...x, ink: SPREAD_INK[i] })).filter(x => x.n).map(x => `<i style="flex:${x.n};background:${x.colour};color:${x.ink}">${pct(x.n, tot) >= 12 ? `${pct(x.n, tot)}%` : ''}</i>`).join('')}</div>`;
   }
   const spreadLegend = () => `<div class="legend">${SPREAD.map(([label, , colour]) => `<span><i style="background:${colour}"></i>${label}</span>`).join('')}</div>`;
 
@@ -1146,7 +1221,7 @@
   function spreadSection() {
     const rows = M().board.filter(p => p.scores.length).map(p => `<a class="spread-row" href="${link('player', p.name)}">${tok(p.name, 's')}<div><div class="top"><span class="nm">${esc(p.name)}${esc(you(p.name))}</span><span class="meta">Median ${fmtPts(median(p.scores))}</span></div>${spreadBar(p.scores, p.name)}</div></a>`).join('');
     if (!rows) return '';
-    return `<section class="sec"><h2>Score spread</h2><p class="hint">How often each player scores in each range. Games with no score, like dominance wins, aren't counted.</p><div class="card padded">${spreadLegend()}${rows}</div></section>`;
+    return `<section class="sec" id="s-spread"><h2>Score spread</h2><p class="hint">How often each player scores in each range. Games with no score, like dominance wins, aren't counted.</p><div class="card padded">${spreadLegend()}${rows}</div></section>`;
   }
 
   // Score spread for one player, on their page.
@@ -1180,7 +1255,7 @@
     const back = `<a class="back" href="#/stats">${ICON.back}Stats</a>`;
     if (!info) return back + '<div class="empty"><h2>Faction not found</h2></div>';
     const m = M();
-    const head = back + `<div class="phead">${ftok(name, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(name)}</h1><p>${cap(info.type)} faction from ${esc(SET_NAMES[info.set] || 'Root')}</p>${state.all.length ? `<p style="margin-top:8px">${yearPicker()}</p>` : ''}</div></div>`;
+    const head = `<div class="fhero" style="--fc:${info.color}">${back}<div class="phead">${ftok(name, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(name)}</h1><p>${cap(info.type)} faction from ${esc(SET_NAMES[info.set] || 'Root')}</p>${state.all.length ? `<p style="margin-top:8px">${yearPicker()}</p>` : ''}</div></div></div>`;
     const plays = [];
     (m ? m.games : []).forEach(g => vis(g).forEach(r => { if (r.faction === name) plays.push({ g, r }); }));
     if (!plays.length) return head + `<div class="empty"><h2>Not played ${state.year === 'all' ? 'yet' : `in ${esc(state.year)}`}</h2><p>Its stats will appear once someone picks it.</p></div>`;
@@ -1244,7 +1319,7 @@
       trend = !ew && !lw
         ? `<p class="trend">No wins yet in ${plural(n, 'game')}.</p>`
         : steady
-          ? `<p class="trend">${ICON.steady}<span><b>Steady.</b> ${cap(wins(ew))} in its first ${half} games and ${lw === ew ? 'the same' : lw} in its last ${half}.</span></p>`
+          ? `<p class="trend">${ICON.level}<span><b>Steady.</b> ${cap(wins(ew))} in its first ${half} games and ${lw === ew ? 'the same' : lw} in its last ${half}.</span></p>`
           : `<p class="trend ${lw > ew ? 'up' : 'down'}">${lw > ew ? ICON.up : ICON.down}<span><b>${lw > ew ? 'Winning more.' : 'Winning less.'}</b> ${cap(wins(lw))} in its last ${half} games, ${lw > ew ? 'up' : 'down'} from ${ew} in its first ${half}.</span></p>`;
     }
     return `<div class="fdots" role="list">${dots}</div><div class="fdots-ends"><span>Oldest</span><span>Latest</span></div>${trend}`;
@@ -1335,7 +1410,7 @@
       top = tally(fs => (fs.length > 3 ? threes(fs) : []));
       hint = "No full line-up has come up twice yet, so these are the three factions most often in a game together.";
     }
-    if (!top.length) return `<section class="sec"><h2>Line-ups</h2><div class="card padded"><p class="hint" style="margin:0">No line-up has come up twice yet. Common ones will show here.</p></div></section>`;
+    if (!top.length) return `<section class="sec" id="s-lineups"><h2>Line-ups</h2><div class="card padded"><p class="hint" style="margin:0">No line-up has come up twice yet. Common ones will show here.</p></div></section>`;
     const short = n => factionInfo(n).short || n;
     const rows = top.slice(0, 3).map(({ fs, games }) => {
       const won = new Map();
@@ -1346,7 +1421,7 @@
         <div class="meta">${winners.length ? `Won by ${esc(winners.join(', '))}. ` : ''}Game${ids.length > 1 ? 's' : ''} ${esc(listAnd(ids))}.</div></div>
         <div class="pct">${games.length}<span>games</span></div></div>`;
     }).join('');
-    return `<section class="sec"><h2>Line-ups</h2><p class="hint">${hint}</p><div class="card">${rows}</div></section>`;
+    return `<section class="sec" id="s-lineups"><h2>Line-ups</h2><p class="hint">${hint}</p><div class="card">${rows}</div></section>`;
   }
 
   // How often a player finished 1st, 2nd and so on.
@@ -1359,7 +1434,7 @@
   function viewCompare(a, b) {
     const m = M();
     const back = `<a class="back" href="${link('player', a || '')}">${ICON.back}Players</a>`;
-    const head = back + `<header class="lt" style="margin-top:4px"><div><h1>Compare</h1>${state.all.length ? `<p class="sub">${yearPicker()}</p>` : ''}</div></header>`;
+    const head = back + `<header class="lt" style="margin-top:4px">${trail(4)}<div><h1>Compare</h1>${state.all.length ? `<p class="sub">${yearPicker()}</p>` : ''}</div></header>`;
     if (!m || m.board.length < 2) return head + banner() + '<div class="empty"><h2>Not enough players yet</h2><p>Comparing needs two people with games this season.</p></div>';
     const names = m.board.map(p => p.name);
     if (!names.includes(a)) a = me() && names.includes(me()) ? me() : names[0];
@@ -1385,7 +1460,8 @@
       ['Closest call', p => recV(p, 'close'), 1],
     ];
     const cell = (v, show, cls) => `<b class="${cls}">${v == null ? '–' : esc(show ? show(v) : v)}</b>`;
-    const statRows = rows.map(([label, get, dir, show]) => {
+    const formRow = `<div class="cmp-row"><b class="txt">${formDots(A.form)}</b><span>Last five</span><b class="txt">${formDots(B.form)}</b></div>`;
+    const statRows = formRow + rows.map(([label, get, dir, show]) => {
       const va = get(A), vb = get(B);
       const aBest = dir && va != null && (vb == null || (dir > 0 ? va > vb : va < vb));
       const bBest = dir && vb != null && (va == null || (dir > 0 ? vb > va : vb < va));
@@ -1421,7 +1497,7 @@
   /* ---------- Games ---------- */
   function viewGames() {
     const m = M();
-    const head = `<header class="lt"><div><h1>Games</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}${m ? plural(m.games.length, 'game') + ' finished' + (state.live.length ? `, ${state.live.length} in progress` : '') : ''}</p></div></header>`;
+    const head = `<header class="lt">${trail(5)}<div><h1>Games</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}${m ? plural(m.games.length, 'game') + ' finished' + (state.live.length ? `, ${state.live.length} in progress` : '') : ''}</p></div></header>`;
     if (!m || (!m.games.length && !state.live.length)) return head + banner() + emptyState();
     const f = state.filters;
     const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
@@ -1446,7 +1522,9 @@
       const sub = w.length ? `${esc(listAnd(w.map(r => factionInfo(r.faction).short)))}, ${esc(WIN_LABEL[g.winType].toLowerCase())} win${Number.isFinite(top) ? ` with ${esc(top)}` : ''}` : best ? `${ordinal(best.place)} as ${esc(factionInfo(best.faction).short)}` : '';
       const myRow = mine && g.rows.find(r => r.player === mine);
       const myLine = myRow && !myRow.win ? `<div class="sub">You: ${ordinal(myRow.place)} as ${esc(factionInfo(myRow.faction).short)}</div>` : '';
-      return `<a class="gitem" href="${link('game', g.key)}"><span class="gno">${esc(g.id)}<small>Game</small></span>
+      const edge = w.map(r => factionInfo(r.faction).color);
+      const edgeStyle = edge.length ? ` style="--e1:${edge[0]};--e2:${edge[edge.length - 1]}"` : '';
+      return `<a class="gitem${edge.length ? ' edged' : ''}" href="${link('game', g.key)}"${edgeStyle}><span class="gno">${esc(g.id)}<small>Game</small></span>
         <span><span class="win">${winLine}</span><div class="sub">${sub}</div>${myLine}<div class="others">${vis(g).map(r => ftok(r.faction, 's')).join('')}</div></span>
         <span class="when">${esc(fmtDate(g.date))}${g.days ? `<br>${esc(took(g))}` : ''}${g.map ? `<br>${esc(g.map)}` : ''}</span></a>`;
     }).join('');
@@ -1460,17 +1538,19 @@
     if (!g) return back + '<div class="empty"><h2>Game not found</h2><p>It may have been renumbered in the sheet.</p></div>';
     if (g.live) {
       const d = dayOf(g);
-      return back + `<header class="lt" style="margin-top:4px"><div><h1>Game ${esc(g.id)}</h1><p class="sub">${g.start ? `Started ${esc(fmtDateLong(g.start))}, now on day ${d}` : 'In progress'}${g.map ? `. Playing on ${esc(g.map)}` : ''}</p></div></header>
+      return back + `<header class="lt" style="margin-top:4px">${trail(6)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${g.start ? `Started ${esc(fmtDateLong(g.start))}, now on day ${d}` : 'In progress'}${g.map ? `. Playing on ${esc(g.map)}` : ''}</p></div></header>
       <div class="card">${vis(g).map(r => `<a class="result" style="grid-template-columns:auto 1fr" href="${link('player', r.player)}">${tok(r.player)}<span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}</span></span></a>`).join('')}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
       <p class="hint" style="margin:12px 2px">Results appear once the winner and finish date are in the sheet.</p>`;
     }
     const when = g.start && g.end && g.days > 0
       ? `Started ${fmtDateLong(g.start)}, finished ${fmtDateLong(g.end)}${g.start.y !== g.end.y ? ' ' + g.end.y : ''}. Took ${plural(g.days, 'day')}`
       : fmtDateLong(g.date);
+    const winCols = vis(g).filter(r => r.win).map(r => factionInfo(r.faction).color);
+    const hero = winCols.length ? ` style="--c1:${winCols[0]};--c2:${winCols[winCols.length - 1]}"` : '';
     const goty = M() && M().goty && M().goty.g === g ? `<p class="goty">${ICON.toptable}${state.year === 'all' ? 'Game of all time' : `Game of the year${seasonDone(state.year) ? '' : ' so far'}`}</p>` : '';
-    return back + `<header class="lt" style="margin-top:4px"><div><h1>Game ${esc(g.id)}</h1><p class="sub">${esc(when)}${g.map ? `${g.days > 0 ? '. Played' : ''} on ${esc(g.map)}` : ''}</p>${goty}</div></header>
+    return `<div class="ghero${winCols.length ? '' : ' plain'}"${hero}>${back}<header class="lt" style="margin-top:4px">${trail(7)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${esc(when)}${g.map ? `${g.days > 0 ? '. Played' : ''} on ${esc(g.map)}` : ''}</p>${goty}</div>${g.map ? mtok(g.map) : ''}</header></div>
       <div class="card">${gameResults(g)}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
-      <button class="btn" data-act="share-game" data-id="${esc(g.key)}">${ICON.share}Share result</button>`;
+      <button class="btn" data-act="share-game" data-id="${esc(g.key)}">${ICON.share}Share result</button>${gameChanges(g)}`;
   }
 
   /* ---------- Stats ---------- */
@@ -1504,7 +1584,7 @@
 
   function viewStats() {
     const m = M();
-    const head = `<header class="lt"><div><h1>Stats</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Everything across ${state.year === 'all' ? 'every season' : 'the season'}</p></div></header>`;
+    const head = `<header class="lt">${trail(8)}<div><h1>Stats</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Everything across ${state.year === 'all' ? 'every season' : 'the season'}</p></div></header>`;
     if (!m || !m.games.length) return head + banner() + emptyState();
     const fSort = sortChoice('factions');
     const byRate = dir => (a, b) => dir * (a.wins / a.plays - b.wins / b.plays) || (b.plays - a.plays) || a.info.name.localeCompare(b.info.name);
@@ -1523,23 +1603,33 @@
     const fHint = { played: 'Win rate, most played first.', 'rate-desc': 'Highest win rate first.', 'rate-asc': 'Lowest win rate first.', type: 'Militant factions, then insurgent, each by win rate.' }[fSort];
     const mSort = sortChoice('maps');
     const maps = [...m.maps].sort({ played: (a, b) => (b.games - a.games) || a.name.localeCompare(b.name), least: (a, b) => (a.games - b.games) || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name) }[mSort]);
-    const mrows = maps.map(s => `<div class="mrow"><div class="top"><h3>${esc(s.name)}</h3><span style="color:var(--ink2);font-size:14px">${s.games ? plural(s.games, 'game') : 'Not played yet'}</span></div>
-      ${s.games ? `<div class="meta">Most wins: ${s.topPlayer ? `${esc(s.topPlayer[0])} (${s.topPlayer[1]})` : '–'}. Best faction: ${s.topFaction ? `${esc(s.topFaction[0])} (${s.topFaction[1]})` : '–'}.</div>` : ''}</div>`).join('');
+    const mrows = maps.map(s => `<div class="frow maprow${s.games ? '' : ' off'}">${mtok(s.name)}<div><div class="nm">${esc(s.name)}</div>
+      <div class="meta">${!s.games ? 'Not played yet' : `${s.topPlayer ? `<span class="who-won">${tok(s.topPlayer[0], 'xs')}${esc(s.topPlayer[0])}, ${plural(s.topPlayer[1], 'win')}</span>` : ''}${s.topFaction ? `<span class="who-won">${ftok(s.topFaction[0], 'xs')}${esc(factionInfo(s.topFaction[0]).short)}, ${plural(s.topFaction[1], 'win')}</span>` : ''}`}</div></div>
+      <div class="pct">${s.games || '–'}<span>${s.games === 1 ? 'game' : 'games'}</span></div></div>`).join('');
     const tt = m.winTypeTotals, total = tt.points + tt.dominance + tt.coalition;
     const split = total ? `<div class="split" role="img" aria-label="Points ${tt.points}, dominance ${tt.dominance}, coalition ${tt.coalition}">
       ${tt.points ? `<i style="flex:${tt.points};background:var(--lantern)">${tt.points}</i>` : ''}${tt.dominance ? `<i style="flex:${tt.dominance};background:var(--moss)">${tt.dominance}</i>` : ''}${tt.coalition ? `<i style="flex:${tt.coalition};background:#9FC9D8">${tt.coalition}</i>` : ''}</div>
       <div class="legend"><span><i style="background:var(--lantern)"></i>Points</span><span><i style="background:var(--moss)"></i>Dominance</span><span><i style="background:#9FC9D8"></i>Coalition</span></div>` : '<p class="hint">No wins logged yet.</p>';
-    return head + banner() + `
+    const body = `
       <section class="sec" style="margin-top:0"><h2>${state.year === 'all' ? 'Wins over time' : 'Wins through the season'}</h2><p class="hint">Running total after each game${me() ? '. Your line is the bold one.' : '.'}</p><div class="card padded" style="padding-bottom:4px">${winsChart()}</div></section>
-      <section class="sec">${sortHead('factions', 'Factions')}<p class="hint">${fHint}</p><div class="card">${frows}${unplayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(unplayed.map(f => f.info.name)))}</div>` : ''}</div></section>
+      <section class="sec" id="s-factions">${sortHead('factions', 'Factions')}<p class="hint">${fHint}</p><div class="card">${frows}${unplayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(unplayed.map(f => f.info.name)))}</div>` : ''}</div></section>
       ${matchupSection()}
       ${lineupSection()}
-      <section class="sec">${sortHead('maps', 'Maps')}<div class="card">${mrows}</div></section>
+      <section class="sec" id="s-maps">${sortHead('maps', 'Maps')}<div class="card">${mrows}</div></section>
       ${mapGrid()}
       ${closeGames()}
       ${spreadSection()}
-      <section class="sec"><h2>Records</h2><p class="hint">Who holds each one${state.year === 'all' ? ' across every season' : ''}. A tie stays with whoever set it first.</p><div class="card">${m.records.map(({ def, best }) => recordRow(def, best && best.x, best && best.p.name)).join('')}</div></section>
+      <section class="sec" id="s-records"><h2>Records</h2><p class="hint">Who holds each one${state.year === 'all' ? ' across every season' : ''}. A tie stays with whoever set it first.</p><div class="card">${m.records.map(({ def, best }) => recordRow(def, best && best.x, best && best.p.name)).join('')}</div></section>
       <section class="sec"><h2>How games were won</h2><div class="card padded">${split}</div></section>${activitySection()}${gameLength()}`;
+    return head + banner() + jumpLinks(body) + body;
+  }
+
+  // Shortcuts along the top of Stats to each part of the page; only parts that are showing get one.
+  const JUMPS = [['s-factions', 'Factions'], ['s-matchups', 'Matchups'], ['s-lineups', 'Line-ups'], ['s-maps', 'Maps'], ['s-close', 'Close games'], ['s-spread', 'Scores'], ['s-records', 'Records'], ['s-activity', 'Activity']];
+  function jumpLinks(body) {
+    const have = JUMPS.filter(([id]) => body.includes(`id="${id}"`));
+    if (have.length < 2) return '';
+    return `<nav class="jump" aria-label="Jump to part of Stats">${have.map(([id, label]) => `<button type="button" class="chip" data-act="jump" data-to="${id}">${label}</button>`).join('')}</nav>`;
   }
 
   // How one faction does against each other faction it has shared a game with.
@@ -1568,7 +1658,7 @@
     const saved = store.get('woodland-ledger:matchup');
     const pick = withData.some(f => f.name === saved) ? saved : most;
     const rows = matchupRows(pick);
-    return `<section class="sec"><h2>Faction matchups</h2><p class="hint">When two factions are in the same game, which one usually finishes higher.</p>
+    return `<section class="sec" id="s-matchups"><h2>Faction matchups</h2><p class="hint">When two factions are in the same game, which one usually finishes higher.</p>
       ${oneSided ? `<div class="card padded onesided"><h3>Most one-sided</h3><ul>${oneSided}</ul></div>` : ''}
       <div class="pickrow"><span>How</span><select class="chip sort" data-matchup aria-label="Choose a faction">${withData.map(f => `<option value="${esc(f.name)}"${f.name === pick ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select><span>does against the rest</span></div>
       <div class="card">${rows}</div></section>`;
@@ -1582,15 +1672,15 @@
     const line = x => `<a class="kv cg" href="${link('game', x.g.key)}"><span>Game ${esc(x.g.id)}: ${esc(x.winner.player)} beat ${esc(x.runner.player)}<br><small>${x.winner.score}–${x.runner.score}${x.g.map ? ` on ${esc(x.g.map)}` : ''}, ${esc(x.winner.faction)}</small></span><span class="val">${x.v ? `by ${x.v}` : 'same score'}</span></a>`;
     const newest = (a, b) => (b.g.seq ?? 0) - (a.g.seq ?? 0);
     const close = m.margins.filter(x => x.v <= 2).sort((a, b) => (a.v - b.v) || newest(a, b));
-    const closest = close.length ? close.slice(0, 5) : [...m.margins].sort((a, b) => (a.v - b.v) || newest(a, b)).slice(0, 1);
+    const closest = close.length ? close.slice(0, 3) : [...m.margins].sort((a, b) => (a.v - b.v) || newest(a, b)).slice(0, 1);
     const blowouts = [...m.margins].sort((a, b) => (b.v - a.v) || newest(a, b)).slice(0, 3);
-    return `<section class="sec"><h2>Close games and blowouts</h2><p class="hint">Points wins with scores only. Dominance and coalition wins don't have a winning margin.</p>
+    return `<section class="sec" id="s-close"><h2>Close games and blowouts</h2><p class="hint">Games won on points by one player, where the winner and runner-up both have a score. Dominance wins and coalitions aren't included.</p>
       <div class="card">
         <div class="kv"><span>Average winning score</span><span class="val">${fmt1(avg(m.winScores))}</span></div>
         <div class="kv"><span>Average winning margin</span><span class="val">${fmt1(avg(m.margins.map(x => x.v)))} points</span></div>
       </div>
       <h3 class="subh">${close.length ? 'Decided by 2 points or fewer' : 'Closest finish so far'}</h3>
-      <div class="card">${closest.map(line).join('')}${close.length > closest.length ? `<p class="unplayed">And ${plural(close.length - closest.length, 'more game')}.</p>` : ''}</div>
+      <div class="card">${closest.map(line).join('')}${close.length > closest.length ? `<details class="more"><summary>Show all ${close.length}</summary>${close.slice(closest.length).map(line).join('')}</details>` : ''}</div>
       <h3 class="subh">Biggest wins</h3>
       <div class="card">${blowouts.map(line).join('')}</div></section>`;
   }
@@ -1623,7 +1713,7 @@
     }
     const spanDays = sorted.length > 1 ? (sorted[sorted.length - 1].date.t - sorted[0].date.t) / 864e5 : 0;
     const at = t => { const d = new Date(t); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
-    return `<section class="sec"><h2>Activity</h2><p class="hint">Games finished ${all ? 'each season' : 'each month'}.</p>
+    return `<section class="sec" id="s-activity"><h2>Activity</h2><p class="hint">Games finished ${all ? 'each season' : 'each month'}.</p>
       <div class="card padded">${bars}</div>
       <div class="card act" style="margin-top:10px">
         <div class="kv"><span>${all ? 'Busiest season' : 'Busiest month'}</span><span class="val">${esc(listAnd(busiest.map(c => c.label)))}, ${plural(top, 'game')}</span></div>
@@ -1676,7 +1766,14 @@
     const title = yr === 'all' ? 'All time' : `${yr} ${done ? 'in review' : 'so far'}`;
     const slides = [];
     const fUsed = m.factions.filter(f => f.plays).length, mUsed = m.maps.filter(x => x.games).length;
-    slides.push({ title, big: String(n), label: n === 1 ? 'game of Root' : 'games of Root', lines: [`Played across ${plural(m.months.size, 'month')}`, `${fUsed} of 13 factions picked`, `${mUsed} of ${MAPS.length} maps used`] });
+    const byPeriod = new Map();
+    if (yr === 'all') m.months.forEach((c, k) => byPeriod.set(k.slice(0, 4), (byPeriod.get(k.slice(0, 4)) || 0) + c));
+    else MON.forEach((label, i) => byPeriod.set(label, m.months.get(`${yr}-${pad(i + 1)}`) || 0));
+    const most = Math.max(1, ...byPeriod.values());
+    const bars = `<div class="s-bars" aria-hidden="true">${[...byPeriod].map(([label, c]) => `<span><i style="height:${c ? Math.max(8, Math.round((c / most) * 100)) : 4}%" class="${c ? '' : 'none'}"></i><small>${esc(yr === 'all' ? label : label.charAt(0))}</small></span>`).join('')}</div>`;
+    const picked = new Set(m.factions.filter(f => f.plays).map(f => f.info.name));
+    const toks = `<div class="s-toks" aria-hidden="true">${FACTIONS.map(f => `<span class="${picked.has(f.name) ? '' : 'off'}">${ftok(f.name, 's')}</span>`).join('')}</div>`;
+    slides.push({ title, art: bars + toks, big: String(n), label: n === 1 ? 'game of Root' : 'games of Root', lines: [`Played across ${plural(m.months.size, 'month')}`, `${fUsed} of 13 factions picked`, `${mUsed} of ${MAPS.length} maps used`] });
 
     const playerSlide = p => ({ title: p.name === mine ? 'Your year' : `${p.name}'s year`, player: p.name, accent: colour(p.name), big: String(p.wins), label: `${p.wins === 1 ? 'win' : 'wins'} from ${plural(p.played, 'game')}`,
       lines: [p.rank ? `${ordinal(p.rank)} in the standings, ${SCORE_WORD} ${fmt1(p.league)}` : 'Not ranked yet', `${pct(p.wins, p.played)}% of games won`, p.favourite ? `Favourite faction: ${p.favourite.faction}` : 'No favourite faction yet', `Best run: ${plural(p.bestStreak, 'win')} in a row`, `${p.badgeCount} of ${BADGES.length} badges`] });
@@ -1729,12 +1826,12 @@
 
   function viewRecap() {
     const m = M();
-    const head = `<header class="lt"><div><h1>Recap</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Swipe through ${state.year === 'all' ? 'every season' : 'the season'}</p></div></header>`;
+    const head = `<header class="lt">${trail(9)}<div><h1>Recap</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Swipe through ${state.year === 'all' ? 'every season' : 'the season'}</p></div></header>`;
     if (!m || !m.games.length) return head + banner() + emptyState();
     const slides = recapSlides();
     state.slides = slides;
     const html = slides.map((s, i) => `<article class="slide${PAPER ? ' paper' : ''}" style="--accent:${s.accent || 'var(--lantern)'}" aria-label="${esc(s.title)}">
-      <h3>${esc(s.title)}</h3>${s.player ? tok(s.player, 'l') : s.faction ? `<span style="margin-top:18px">${ftok(s.faction, 'l')}</span>` : ''}
+      <h3>${esc(s.title)}</h3>${s.art || ''}${s.player ? tok(s.player, 'l') : s.faction ? `<span style="margin-top:18px">${ftok(s.faction, 'l')}</span>` : ''}
       <div class="big${s.word ? ' word' : ''}">${esc(s.big)}</div><p class="lab">${esc(s.label)}</p>
       ${s.lines.length ? `<ul>${s.lines.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       <button class="btn ghost" data-act="share-slide" data-i="${i}">${ICON.share}Share</button></article>`).join('');
@@ -1757,7 +1854,11 @@
   }
 
   /* ---------- Share images ---------- */
-  const C_SERIF = 'ui-serif, "New York", "Iowan Old Style", Georgia, serif';
+  const C_SERIF = '"Alegreya", ui-serif, "New York", "Iowan Old Style", Georgia, serif';
+  // Shared images can't switch Alegreya to its level figures, so numbers use the phone's serif.
+  const C_FIGS = 'ui-serif, "New York", "Iowan Old Style", Georgia, serif';
+  // Load the heading font early, so shared images can use it.
+  if (document.fonts && document.fonts.load) document.fonts.load('600 40px "Alegreya"').catch(() => {});
   const C_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif';
   function fitFont(ctx, text, weight, size, family, maxW) {
     let s = size; ctx.font = `${weight} ${s}px ${family}`;
@@ -1819,7 +1920,7 @@
     pts.forEach(([px, py], i) => { x.beginPath(); x.arc(px, py, i ? 22 : 36, 0, Math.PI * 2); x.fillStyle = L.clearing; x.fill(); if (PAPER) { x.strokeStyle = L.motif; x.lineWidth = 2; x.stroke(); } });
 
     x.textBaseline = 'alphabetic'; x.textAlign = 'left';
-    x.fillStyle = L.ink3; x.font = `${PAPER ? 'italic 500' : '600'} 34px ${PAPER ? C_SERIF : C_SANS}`; x.fillText('Woodland Ledger', 84, 120);
+    x.fillStyle = L.ink3; x.font = `${PAPER ? 'italic 500' : '600'} 34px ${PAPER ? C_FIGS : C_SANS}`; x.fillText('Crown of the Woods', 84, 120);
     x.fillStyle = L.ink; fitFont(x, spec.title, 600, 84, C_SERIF, W - 168); x.fillText(spec.title, 84, 225);
     if (spec.subtitle) { x.fillStyle = L.ink2; fitFont(x, spec.subtitle, 400, 40, C_SANS, W - 168); x.fillText(spec.subtitle, 84, 290); }
     if (PAPER) { x.strokeStyle = L.line; x.lineWidth = 2; x.beginPath(); x.moveTo(84, 330); x.lineTo(W - 84, 330); x.stroke(); }
@@ -1833,7 +1934,7 @@
     if (spec.big) {
       y = 470;
       x.fillStyle = PAPER ? inkMix(accent, 0.45) : accent;
-      const size = fitFont(x, spec.big, 600, spec.word ? 150 : 230, C_SERIF, W - 168);
+      const size = fitFont(x, spec.big, 600, spec.word ? 150 : 230, /\d/.test(spec.big) ? C_FIGS : C_SERIF, W - 168);
       y += Math.round(size * 0.55);
       x.fillText(spec.big, 84, y);
       x.fillStyle = L.ink; fitFont(x, spec.label || '', 400, 48, C_SANS, W - 168); x.fillText(spec.label || '', 84, y + 80);
@@ -1853,10 +1954,10 @@
       x.fillStyle = L.ink2; fitFont(x, r.detail, 400, 34, C_SANS, 520); x.fillText(r.detail, 214, y + 104);
       x.textAlign = 'right'; x.fillStyle = r.highlight ? L.hiInk : L.ink;
       if (r.sub) {
-        x.font = `600 56px ${C_SERIF}`; x.fillText(r.right, W - 96, y + 66);
+        x.font = `600 56px ${C_FIGS}`; x.fillText(r.right, W - 96, y + 66);
         x.font = `600 30px ${C_SANS}`; x.fillText(r.sub, W - 96, y + 106);
       } else {
-        x.font = `600 ${r.highlight ? 40 : 56}px ${r.highlight ? C_SANS : C_SERIF}`; x.fillText(r.right, W - 96, y + 80);
+        x.font = `600 ${r.highlight ? 40 : 56}px ${r.highlight ? C_SANS : C_FIGS}`; x.fillText(r.right, W - 96, y + 80);
       }
       x.textAlign = 'left';
       y += h;
@@ -2026,6 +2127,27 @@
     state.lastHash = location.hash;
   });
 
+  let jumpTick = false, jumpHold = 0;
+  window.addEventListener('scroll', () => {
+    if (jumpTick) return;
+    jumpTick = true;
+    requestAnimationFrame(() => {
+      jumpTick = false;
+      const nav = document.querySelector('.jump');
+      if (!nav) return;
+      nav.classList.toggle('stuck', nav.getBoundingClientRect().top <= parseFloat(getComputedStyle(nav).top) + 0.5);
+      if (Date.now() < jumpHold) return;
+      const line = nav.getBoundingClientRect().bottom + 40;
+      let current = null;
+      nav.querySelectorAll('[data-to]').forEach(b => { const t = document.getElementById(b.dataset.to); if (t && t.getBoundingClientRect().top <= line) current = b; });
+      nav.querySelectorAll('[data-to]').forEach(b => b.classList.toggle('on', b === current));
+      if (current && current.dataset.to !== nav.dataset.shown) {
+        nav.dataset.shown = current.dataset.to;
+        nav.scrollTo({ left: current.offsetLeft - 18, behavior: 'smooth' });
+      }
+    });
+  }, { passive: true });
+
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-act]');
     if (!el) return;
@@ -2033,6 +2155,15 @@
     if (act === 'refresh') load();
     else if (act === 'who') openWho();
     else if (act === 'badge-flip') el.classList.toggle('flip');
+    else if (act === 'jump') {
+      const target = document.getElementById(el.dataset.to);
+      if (target) {
+        jumpHold = Date.now() + 1000;
+        el.parentNode.querySelectorAll('[data-to]').forEach(b => b.classList.toggle('on', b === el));
+        el.parentNode.dataset.shown = el.dataset.to;
+      }
+      if (target) target.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    }
     else if (act === 'set-me') setMe(el.dataset.name);
     else if (act === 'skip-me') { store.set(STORE.asked, '1'); render(); }
     else if (act === 'year') { state.year = Number(el.dataset.y); applyYear(); render(); window.scrollTo(0, 0); }

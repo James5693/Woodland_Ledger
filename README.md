@@ -1,4 +1,4 @@
-# Woodland Ledger
+# Crown of the Woods
 
 Our Root season in an app: a points-based league table, player pages, every game, faction and map stats, badges, a running-wins chart, a year recap and shareable result images.
 
@@ -8,7 +8,7 @@ Games are logged in a Google Sheet that only you can edit. The app reads the she
 
 ### 1. Make the Google Sheet
 
-1. Upload `Woodland Ledger sheet.xlsx` to Google Drive.
+1. Upload `Crown of the Woods sheet.xlsx` to Google Drive.
 2. Open it, then choose **File > Save as Google Sheets**. Use the new Google Sheets copy from now on.
 3. Keep it shared with no one, or view-only. Anyone who can edit it can change the results.
 
@@ -40,6 +40,8 @@ You can also change each player's colour there, and which season the app opens o
 ### 5. Add it to everyone's home screen
 
 Send the link to Wheeler, Bouncer and Kev. On an iPhone, open it in Safari, tap **Share**, then **Add to Home Screen**. On Android, open it in Chrome and choose **Add to Home screen** from the menu.
+
+It shows on the home screen as **Crown**. If someone added it before the rename, it keeps its old name and icon until they delete it and add it again (their settings carry over).
 
 The first time it opens, each person picks their name under "Whose phone is this?". The app then leads with their stats. They can change it with the person button at the top of Home.
 
@@ -93,6 +95,7 @@ Replace the files in the repository. Everyone gets the new version the next time
 | `demo-data.js` | Sample games, shown only until the sheet link is set |
 | `sw.js` | Lets the app open without a connection |
 | `manifest.webmanifest`, `icons/` | The home-screen name and icon |
+| `fonts/` | Alegreya, the heading font, saved with the app so it works offline. Free to use under the licence in `OFL.txt` |
 
 ## Someone who doesn't want stats kept
 
@@ -129,6 +132,12 @@ The table ranks players by **average league points a game**, not by wins, so som
 
 Wins, win rate, average score, finishes and records are all still on each player's page, and the "How it works" link under the standings shows all this with examples. To change the points or the smoothing, edit `placePoints` and `startingGames` in `config.js` (set `startingGames` to 0 for a plain average).
 
+## Game pages
+
+Each finished game shows everyone's place, faction and score, with the league points they got under the score. The top of the page takes on the winning faction's colour, and the map's badge sits beside the title. Under the result, **After this game** shows who moved up or down the table and by how much, any records broken, and every badge earned in that game. It follows the season picker, so in All time it shows the all-time table.
+
+Form everywhere (standings, player pages, Compare) is the last five games as small numbered circles: the place each one finished, with gold for a win.
+
 ## Players and comparing
 
 On a player page, swipe left or right (or use the arrow keys on a computer) to move between players in standings order. Factions, head to head, badges and recent games fold away to keep the page short; tap one to open it, and it stays open as you swipe.
@@ -147,6 +156,8 @@ The Stats tab also has:
 - **Line-ups**: the sets of factions that have been in a game together most often, with who won and which games. Only line-ups seen at least twice are shown. If no full line-up has repeated yet, it shows the groups of three factions that most often share a game instead.
 - **Factions by map**: a grid of every faction on every map that's been played. Pick win rate, average score or games from the menu; the brighter the square, the higher the number. The small line under each number shows the wins and games behind it, so a 100% from one game is easy to spot.
 - **Close games and blowouts**: the average winning score and margin, the games decided by 2 points or fewer, and the three biggest wins. These use games won on points by one player, so dominance wins and coalitions aren't included.
+
+A row of shortcuts along the top of Stats jumps to each part (Factions, Matchups, Line-ups, Maps, Close games, Scores, Records and Activity). It stays at the top as you scroll and lights up the part you're in.
 
 The Stats tab ends with **Activity**: games finished each month (or each season in All time), the busiest month, the most games on the go at once, how often a game finishes and the longest wait between results.
 

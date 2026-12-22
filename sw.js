@@ -1,7 +1,7 @@
 // Keeps the app working offline. Game data is cached by the app itself.
-const CACHE = 'woodland-ledger-v2';
+const CACHE = 'woodland-ledger-v4';
 const SHELL = ['./', 'index.html', 'app.js', 'config.js', 'demo-data.js', 'manifest.webmanifest',
-  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'fonts/alegreya.woff2'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

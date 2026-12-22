@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Woodland Ledger</title>
+<title>Crown of the Woods</title>
 <meta name="description" content="Our Root season: results, win rates, factions and badges.">
 <meta name="theme-color" content="#1A2F23">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Ledger">
+<meta name="apple-mobile-web-app-title" content="Crown">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/alegreya.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <style>
@@ -20,7 +21,7 @@
   --bg3: #0F1B14;
   --ink: #F0F2E8;
   --ink2: rgba(240, 242, 232, .66);
-  --ink3: rgba(240, 242, 232, .42);
+  --ink3: rgba(240, 242, 232, .56);
   --glass: rgba(240, 242, 232, .07);
   --glass2: rgba(240, 242, 232, .13);
   --line: rgba(240, 242, 232, .12);
@@ -28,7 +29,7 @@
   --lantern-ink: #2C1E04;
   --moss: #A7C97A;
   --stone: #8E9A8A;
-  --serif: ui-serif, "New York", "Iowan Old Style", Palatino, Georgia, serif;
+  --serif: "Alegreya", ui-serif, "New York", "Iowan Old Style", Palatino, Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
   --r-xl: 30px;
   --r-lg: 22px;
@@ -37,13 +38,17 @@
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
+@font-face {
+  font-family: "Alegreya"; font-style: normal; font-weight: 400 900; font-display: swap;
+  src: url("fonts/alegreya.woff2") format("woff2");
+}
 * { box-sizing: border-box; }
 html { background: var(--bg3); color-scheme: dark; -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; min-height: 100vh; min-height: 100dvh;
   font-family: var(--sans); font-size: 16px; line-height: 1.4; color: var(--ink);
   -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1;
@@ -126,7 +131,7 @@ main {
 
 /* Home: clearings podium */
 .leader { font-family: var(--serif); font-size: 23px; line-height: 1.25; margin: 4px 2px 0; font-weight: 500; }
-.podium { position: relative; height: 230px; margin: 4px -6px 0; }
+.podium { position: relative; height: 230px; margin: 22px -6px 0; }
 .podium svg.paths { position: absolute; inset: 0; width: 100%; height: 100%; }
 .clearing { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 6px; text-align: center; width: 120px; }
 .clearing .ring { border-radius: 50%; padding: 7px; background: #203B2A; border: 1.5px solid rgba(240, 242, 232, .2); }
@@ -360,6 +365,139 @@ details.fold > .fold-body { margin-top: 10px; }
 .frow .pct { font-family: var(--serif); font-size: 20px; font-weight: 600; text-align: right; }
 .frow .pct span { display: block; font-family: var(--sans); font-size: 11.5px; color: var(--ink3); font-weight: 400; }
 
+/* Section headings in the storybook font */
+.sec > h2, .sechead h2, details.fold > summary h2, .glabel, .subh { font-family: var(--serif); }
+.sec > h2, .sechead h2 { font-size: 24px; font-weight: 600; letter-spacing: 0; line-height: 1.15; }
+details.fold > summary h2 { font-size: 21px; font-weight: 600; }
+.glabel { font-size: 18px; color: var(--ink); }
+.subh { font-size: 18px; color: var(--ink); }
+
+/* Form: last results as small numbered circles */
+.fmini { display: inline-flex; gap: 4px; vertical-align: middle; }
+.fmini i { width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; font-style: normal;
+  font-family: var(--serif); font-size: 11.5px; font-weight: 700; color: var(--ink2); box-shadow: inset 0 0 0 1.3px var(--ink3); }
+.fmini i.p2 { background: var(--glass2); color: var(--ink); box-shadow: none; }
+.fmini i.w { background: var(--lantern); color: var(--lantern-ink); box-shadow: none; }
+.formline { display: block; margin-top: 5px; }
+.cmp-row .fmini i { width: 17px; height: 17px; font-size: 10.5px; }
+
+/* In-progress games: each player with their faction */
+.pairs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pair { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 3px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.pair .tok.s { --s: 22px; }
+.pair .ftok.s { --s: 20px; border-radius: 6px; }
+
+/* Game page */
+.ghero { position: relative; }
+.ghero::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  left: calc(-1 * var(--pad)); right: calc(-1 * var(--pad)); top: calc(-1 * (var(--safe-t) + 14px)); height: calc(var(--safe-t) + 250px);
+  background: radial-gradient(90% 100% at 0% 0%, color-mix(in srgb, var(--c1) 60%, transparent) 0%, transparent 70%),
+    radial-gradient(90% 100% at 100% 0%, color-mix(in srgb, var(--c2) 45%, transparent) 0%, transparent 70%);
+}
+.ghero.plain::before { display: none; }
+.ghero .lt > .mtok { --s: 40px; flex: none; align-self: center; }
+.result .wtag { display: inline-block; margin-left: 8px; font-size: 11.5px; font-weight: 650; color: var(--lantern); vertical-align: 1px; white-space: nowrap; }
+.gsc { display: grid; justify-items: end; line-height: 1.1; text-align: right; }
+.gsc b { font-family: var(--serif); font-size: 21px; font-weight: 600; }
+.result.won .gsc b { color: var(--lantern); }
+.gsc small { font-size: 12px; color: var(--ink2); margin-top: 2px; white-space: nowrap; }
+.mv { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; }
+.mv + .mv { border-top: 1px solid var(--line); }
+.mv .nm { display: block; font-weight: 600; font-size: 15px; }
+.mv-what { display: inline-flex; align-items: center; gap: 5px; color: var(--ink2); font-size: 13px; }
+.mv-what svg { width: 15px; height: 15px; }
+.mv-what.up { color: var(--moss); }
+.mv-what.down { color: #E59A7E; }
+.mv-score { display: grid; justify-items: end; line-height: 1.1; }
+.mv-score b { font-family: var(--serif); font-size: 19px; font-weight: 600; }
+.mv-score small { font-size: 12px; color: var(--ink2); margin-top: 2px; }
+.mv-score small.pos { color: var(--moss); }
+.mv-score small.neg { color: #E59A7E; }
+.gc-list { list-style: none; margin: 10px 0 0; padding: 6px 16px; display: grid; }
+.gc-list li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: center; padding: 9px 0; font-size: 14.5px; }
+.gc-list li + li { border-top: 1px solid var(--line); }
+.gc-list .ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: rgba(242, 184, 75, .15); color: var(--lantern); }
+.gc-list .ic svg { width: 18px; height: 18px; }
+.gc-list small { display: block; color: var(--ink2); font-size: 12.5px; margin-top: 1px; }
+.gc-list .times { font-size: 11px; font-weight: 700; color: var(--lantern); }
+
+/* Player page: icons on the fold-out sections */
+details.fold > summary .fic { width: 36px; height: 36px; flex: none; border-radius: 11px; display: grid; place-items: center; background: rgba(242, 184, 75, .14); color: var(--lantern); }
+details.fold > summary .fic svg { width: 19px; height: 19px; color: var(--lantern); transform: none; }
+details.fold > summary .ftitle { flex: 1; min-width: 0; }
+
+/* Small tokens inside text */
+.tok.xs { --s: 18px; font-size: 10px; box-shadow: none; }
+.ftok.xs { --s: 18px; font-size: 6.5px; border-radius: 5px; }
+.maprow .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; }
+.who-won { display: inline-flex; align-items: center; gap: 5px; }
+.maprow.off .nm, .maprow.off .pct { color: var(--ink3); }
+.maprow.off .mtok { opacity: .45; }
+
+/* Close games: the rest folded away */
+details.more { border-top: 1px solid var(--line); }
+details.more > summary { list-style: none; cursor: pointer; color: var(--lantern); font-size: 14px; font-weight: 600; padding: 11px 0 12px; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more[open] > summary { display: none; }
+
+/* Recap: the season by month and the factions picked */
+.s-bars { display: flex; align-items: flex-end; gap: 4px; height: 92px; margin: 18px 0 10px; }
+.s-bars span { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
+.s-bars i { width: 100%; max-width: 18px; border-radius: 4px; background: var(--accent); }
+.s-bars i.none { background: rgba(240, 242, 232, .14); }
+.s-bars small { font-size: 10.5px; color: var(--ink3); }
+.s-toks { display: flex; flex-wrap: wrap; gap: 5px; }
+.s-toks span.off { opacity: .22; }
+.slide.paper .s-bars i { background: color-mix(in srgb, var(--accent) 55%, var(--paper-ink)); }
+.slide.paper .s-bars i.none { background: rgba(43, 36, 25, .14); }
+.slide.paper .s-bars small { color: rgba(43, 36, 25, .55); }
+
+/* The leader's crown on the home podium */
+.clearing .crown { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); z-index: 1; width: 30px; height: 18px; color: var(--lantern); filter: drop-shadow(0 2px 6px rgba(242, 184, 75, .45)); }
+.clearing .crown svg { width: 100%; height: 100%; display: block; }
+
+/* Clearing paths behind page titles */
+.lt { position: relative; }
+.lt > :not(.trail) { position: relative; z-index: 1; }
+.trail { position: absolute; right: -10px; top: -30px; width: 200px; height: 82px; pointer-events: none; z-index: 0; }
+.trail .tl-paths { stroke: rgba(240, 242, 232, .17); stroke-width: 1.6; stroke-dasharray: 2 6; stroke-linecap: round; fill: none; }
+.trail .tl-rings { fill: rgba(240, 242, 232, .05); stroke: rgba(240, 242, 232, .16); stroke-width: 1.4; }
+
+/* A path between sections: a clearing, then dots trailing off */
+main .sec ~ .sec { position: relative; margin-top: 46px; }
+main .sec ~ .sec::before {
+  content: ""; position: absolute; left: 2px; right: 0; top: -26px; height: 12px; pointer-events: none;
+  background:
+    radial-gradient(circle at 6px 6px, transparent 3.2px, rgba(240, 242, 232, .22) 3.6px, rgba(240, 242, 232, .22) 4.8px, transparent 5.2px) 0 0 / 12px 12px no-repeat,
+    radial-gradient(circle, rgba(240, 242, 232, .2) 1.1px, transparent 1.5px) 18px 50% / 8px 4px repeat-x;
+  -webkit-mask: linear-gradient(90deg, #000 0, #000 40%, transparent 85%);
+  mask: linear-gradient(90deg, #000 0, #000 40%, transparent 85%);
+}
+
+/* Faction page: a wash of the faction's colour behind the header */
+.fhero { position: relative; }
+.fhero::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  left: calc(-1 * var(--pad)); right: calc(-1 * var(--pad)); top: calc(-1 * (var(--safe-t) + 14px)); height: calc(var(--safe-t) + 300px);
+  background: radial-gradient(140% 100% at 18% 0%, color-mix(in srgb, var(--fc) 75%, transparent) 0%, color-mix(in srgb, var(--fc) 30%, transparent) 45%, transparent 80%);
+}
+.fhero .ftok.xl { box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .2), 0 6px 22px color-mix(in srgb, var(--fc) 45%, transparent); }
+
+/* Games list: an edge in the winning faction's colour */
+.gitem.edged { position: relative; overflow: hidden; }
+.gitem.edged::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(var(--e1) 0 50%, var(--e2) 50% 100%); }
+
+/* Stats: shortcuts to each part */
+.jump { position: sticky; top: var(--safe-t); z-index: 5; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  margin: -4px calc(-1 * var(--pad)) 6px; padding: 8px var(--pad) 10px; transition: background-color .2s; }
+.jump.stuck { background: rgba(19, 34, 25, .96); box-shadow: 0 calc(-1 * var(--safe-t) - 1px) 0 0 rgb(19, 34, 25), 0 8px 18px rgba(0, 0, 0, .25);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.jump::-webkit-scrollbar { display: none; }
+.jump .chip { flex: none; font-size: 13.5px; padding: 6px 13px; background-image: none; }
+.jump .chip.on { background: var(--lantern); color: var(--lantern-ink); border-color: var(--lantern); }
+.sec[id] { scroll-margin-top: calc(var(--safe-t) + 66px); }
+
 /* Faction form: last 10 results */
 .fdots { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
 .fdot { aspect-ratio: 1; max-width: 34px; width: 100%; border-radius: 50%; display: grid; place-items: center; text-decoration: none;
@@ -375,6 +513,7 @@ details.fold > .fold-body { margin-top: 10px; }
 
 /* Map tokens, the map and faction grid, line-ups */
 .mtok { font-family: var(--serif); font-size: calc(var(--s) * .5); border-radius: 50%; }
+.mtok svg { width: 58%; height: 58%; }
 .gridwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .mgrid { border-collapse: separate; border-spacing: 2px; width: 100%; font-size: 14px; }
 .gridcard { padding: 6px 2px; }
