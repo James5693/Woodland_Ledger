@@ -57,7 +57,7 @@ Add one row per player to the **Games** tab (the Google Sheets app on your phone
 - Everyone in the same game shares a game number.
 - The start and finish dates and the map only need to go on the first row of the game.
 - Only winners get a result. In a coalition, both players get **Won (coalition)**.
-- Leave the score blank for a dominance winner.
+- Put in the winner's score for a points win, and both scores for a coalition. Game pages, the games list and shared images show the winning score with how it was won under it. Leave the score blank for a dominance winner.
 - Don't rename the Games tab or change its first row.
 
 ### Games in progress
@@ -94,6 +94,10 @@ Replace the files in the repository. Everyone gets the new version the next time
 | `sw.js` | Lets the app open without a connection |
 | `manifest.webmanifest`, `icons/` | The home-screen name and icon |
 
+## Someone who doesn't want stats kept
+
+Log their row under the name **Hidden**, with their faction, result and score like anyone else. The app uses that row only to work out everyone else's finishing places and points, so in a four-player game where they came 3rd, the player behind them is still 4th and gets 10 points. Apart from that they don't appear anywhere: not on game pages, in shared images, in the games list, in standings or stats, and the faction they played isn't counted. Game pages show everyone else at their real places, so a game might list 1st, 2nd and 4th. If they win, the games list shows the best of the rest, for example "Wheeler, 2nd as Eyrie". You can use more than one Hidden row in a game, and change the name in `hiddenPlayers` in `config.js`.
+
 ## The standings
 
 The table ranks players by **average league points a game**, not by wins, so someone who plays fewer games isn't left behind.
@@ -124,6 +128,31 @@ Each player page lists personal records, and the Stats tab shows who holds each 
 
 On the Stats tab, the Factions list can be sorted by most played, win rate (high to low or low to high) or type, which groups militant and insurgent factions with each group's overall win rate. Maps can be sorted by most played, least played or A to Z. Each phone remembers its choice. Which factions count as militant is set in the faction list at the top of `app.js`.
 
+The Stats tab also has:
+
+- **Faction matchups**: when two factions are in the same game, which one usually finishes higher. It leads with the three most one-sided pairings (at least 3 games together), then lets you pick any faction to see how it does against each of the others.
+- **Line-ups**: the sets of factions that have been in a game together most often, with who won and which games. Only line-ups seen at least twice are shown. If no full line-up has repeated yet, it shows the groups of three factions that most often share a game instead.
+- **Factions by map**: a grid of every faction on every map that's been played. Pick win rate, average score or games from the menu; the brighter the square, the higher the number. The small line under each number shows the wins and games behind it, so a 100% from one game is easy to spot.
+- **Close games and blowouts**: the average winning score and margin, the games decided by 2 points or fewer, and the three biggest wins. These use games won on points by one player, so dominance wins and coalitions aren't included.
+
+The Stats tab ends with **Activity**: games finished each month (or each season in All time), the busiest month, the most games on the go at once, how often a game finishes and the longest wait between results.
+
+The Recap tab has a **season timeline** under the slides: the season's first game, each player's first win, who leads after five games and every change at the top, group records as they're broken (biggest win, highest score, longest winning run, quickest win), the bigger badges, and milestones at 10, 25 and 50 games. Tap a moment to see the game.
+
+Tap any faction (on Stats, in matchups or in a player's Factions list) to open its **faction page**: games, win rate and average score, its highest score, who plays it most and wins most with it, how it wins, its form, its score spread, everyone who's played it, how it does on each map, its matchups and every game it's been in.
+
+**Form** on a faction page shows its last 10 games as dots, oldest first, each with the place it finished; gold is a win, and you can tap a dot to open that game. Once a faction has 6 games, it compares wins in the first half of its games with the second half and says whether it's winning more, winning less or steady (both halves are the same size, so with an odd number the middle game is left out). Steady means the gap is under 10%.
+
+**Maps** on a faction page lists each map it's been played on, with games, average score and win rate, best win rate first, and names any map your group has played that it hasn't been on yet.
+
+**Score spread** shows how often scores land under 15, 15 to 24, 25 to 29, or 30 or more. The Stats tab compares everyone side by side with their median score, and each player page has the detail with their highest and lowest. Games with no score, like dominance wins, aren't counted.
+
+The recap has a **Game of the year** slide: the closest points finish, with ties broken by how tightly the whole table finished, then the most players. That game's page is marked too.
+
+Each player page has a **Play style** section. It gives them a title from their habits, such as "Insurgent explorer" or "Militant specialist", and shows their militant and insurgent split with win rates, factions tried, most played and best maps, average finish and how long their games last. Militant or insurgent comes from picking that type at least 60% of the time; explorer means 9 or more factions tried; specialist means one faction in at least 35% of games. Styles show after 5 games.
+
+On each player page, the Factions section lists every faction they've played with games, wins, win rate, average score and best score.
+
 | Record | What it is |
 |---|---|
 | Biggest win | Most points ahead of second place in a points win |
@@ -136,18 +165,63 @@ A tie stays with whoever set the record first.
 
 ## Badges
 
-| Badge | How to earn it |
-|---|---|
-| First win | Win a game |
-| Day one | Play in the season's first game (in All time, the very first game) |
-| Dominator | Win with a dominance card |
-| Better together | Win as part of a coalition |
-| Hat-trick | Win three games in a row |
-| Specialist | Win three times as one faction |
-| Shapeshifter | Win with five different factions |
-| Grand tour | Play all 13 factions |
-| Cartographer | Play on all six maps |
-| Regular | Play 25 games |
+Badges are earned within the season on screen, except the two marked all-time. Badges marked "Yes" can be earned again: they show ×2, ×3 and so on. Streak badges count each fresh run, so six wins in a row is two hat-tricks. On a player page, tap an earned badge to see how it's earned.
+
+| Badge | How to earn it | Again? |
+|---|---|---|
+| **Winning** | | |
+| First win | Win a game | |
+| Dominator | Win with a dominance card | Yes |
+| Better together | Win as part of a coalition | Yes |
+| Hat-trick | Win three games in a row | Yes |
+| Photo finish | Win by 1 point | Yes |
+| Steamroller | Win by 15 points or more | Yes |
+| Overkill | Win with 33 or more points | Yes |
+| Comeback | Win straight after finishing last | Yes |
+| Drought breaker | Win after 6 or more games without a win | Yes |
+| Unstoppable | Win five games in a row | Yes |
+| First blood | Win the season's first game | Yes |
+| Season closer | Win the season's last game (awarded once the season is over) | Yes |
+| Triple threat | Win on points, by dominance and in a coalition | |
+| **Factions** | | |
+| Specialist | Win three times as one faction | Yes, per faction |
+| Shapeshifter | Win with five different factions | |
+| Grand tour | Play all 13 factions | |
+| Fresh face | Win the first time you play a faction | Yes |
+| Comfort pick | Play the same faction 8 times | Yes, per faction |
+| Militant might | Win with three different militant factions | |
+| Insurgent heart | Win with three different insurgent factions | |
+| Back to basics | Win with all four base-game factions | |
+| Set collector | Win with every faction from one expansion | Yes, per expansion |
+| Underdog | Win with the faction with the lowest win rate so far (at least 5 picks) | Yes |
+| Master of the Woodland | Win with all 13 factions (all-time) | |
+| **Maps** | | |
+| Cartographer | Play on all six maps | |
+| Home turf | Win three times on the same map | Yes, per map |
+| Woodland wanderer | Win on all six maps | |
+| **The table and rivals** | | |
+| Top of the table | Lead the standings after any game from the season's 5th on | |
+| Climber | Go up two or more places in the standings after one game | Yes |
+| Steady hand | Finish 1st or 2nd in five games in a row | Yes |
+| Giant slayer | Win while bottom of the standings | Yes |
+| Payback | Win straight after the same player has beaten you twice in a row | Yes |
+| **Playing** | | |
+| Day one | Play in the season's first game | Yes |
+| Regular | Play 25 games | Yes, every 25 |
+| Blitz | Win a game that took a day or less | Yes |
+| Ever present | Play in every game finished in a month (at least 4, once the month is over) | Yes |
+| Never missed one | Play in every game of a season (at least 5, once the season is over) | Yes |
+| Centurion | Play 100 games (all-time) | |
+| Full house | Play in a five- or six-player game | Yes |
+| **Tough luck** | | |
+| Wooden spoon | Finish last three games in a row | Yes |
+| Bridesmaid | Finish 2nd three games in a row | Yes |
+| So close | Lose by a single point | Yes |
+| Still believing | Play 10 games in a row without a win | Yes |
+| Bogey player | Finish behind the same player five games in a row | Yes |
+| Kingmaker's curse | Finish 2nd to the same player three times | Yes |
+
+The Tough luck badges sit with the rest and count towards the total, but the app never suggests one as your next badge.
 
 Head-to-head records count who finished higher in games both players played: a winner beats everyone else, then higher scores beat lower ones.
 
