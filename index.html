@@ -461,6 +461,34 @@ details.more[open] > summary { display: none; }
 .clearing .crown { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); z-index: 1; width: 30px; height: 18px; color: var(--lantern); filter: drop-shadow(0 2px 6px rgba(242, 184, 75, .45)); }
 .clearing .crown svg { width: 100%; height: 100%; display: block; }
 
+/* Seasons: the strip on Home, the season cards, and crowned tokens */
+.sstrip, .scur { display: block; margin: 12px 0 14px; padding: 13px 15px; border-radius: var(--r-lg); background: var(--glass); border: 1px solid var(--line); }
+.scur { margin-top: 0; }
+.ss-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
+.ss-top b { font-family: var(--serif); font-size: 19px; font-weight: 600; }
+.ss-top > span { color: var(--ink2); font-size: 13.5px; }
+.bar.ss { margin: 10px 0 8px; height: 6px; }
+.ss-foot { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink2); }
+.ss-all { color: var(--lantern); font-weight: 650; }
+.ss-all::after { content: '\203A'; margin-left: 5px; }
+.scur-lead { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-weight: 600; }
+.crowned { position: relative; display: inline-block; margin-top: 9px; flex: none; }
+.crowned .cr { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); width: 22px; height: 13px; color: var(--lantern); filter: drop-shadow(0 1px 4px rgba(242, 184, 75, .45)); }
+.crowned .cr svg { width: 100%; height: 100%; display: block; }
+.crowned.s { margin-top: 7px; }
+.crowned.s .cr { width: 17px; height: 10px; top: -8px; }
+.crowned.l { margin-top: 15px; }
+.crowned.l .cr { width: 32px; height: 19px; top: -17px; }
+.srow .meta.dim { color: var(--ink3); }
+.phead .crowns { display: flex; align-items: center; gap: 7px; margin-top: 7px; color: var(--lantern); font-weight: 600; font-size: 14px; line-height: 1.3; }
+.phead .crowns svg { width: 21px; height: 13px; flex: none; }
+.shero { display: flex; align-items: center; gap: 16px; margin: 12px 0 0; }
+.shero .k { font-size: 13.5px; color: var(--lantern); font-weight: 650; }
+.shero .n { font-family: var(--serif); font-size: 23px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.shero .meta { color: var(--ink2); font-size: 13.5px; margin-top: 2px; }
+.slink { display: inline-flex; align-items: center; gap: 7px; margin-top: 2px; padding: 6px 13px; border-radius: 999px; background: var(--glass2); border: 1px solid var(--line); color: var(--ink); font-size: 13.5px; font-weight: 600; position: relative; }
+.slink svg { width: 19px; height: 11px; color: var(--lantern); }
+
 /* Clearing paths behind page titles */
 .lt { position: relative; }
 .lt > :not(.trail) { position: relative; z-index: 1; }
@@ -655,8 +683,8 @@ main .sec ~ .sec::before {
 .ctok { font-size: calc(var(--s) * .34); letter-spacing: .04em; }
 
 /* Tap areas of at least 44px without changing how anything looks */
-.back, a.chip, button.chip, .cmp-btn, .iconbtn, .btn, a.fdot { position: relative; }
-.back::after, a.chip::after, button.chip::after, .cmp-btn::after, .iconbtn::after, .btn::after, a.fdot::after {
+.back, a.chip, button.chip, .cmp-btn, .slink, .iconbtn, .btn, a.fdot { position: relative; }
+.back::after, a.chip::after, button.chip::after, .cmp-btn::after, .slink::after, .iconbtn::after, .btn::after, a.fdot::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
 }
 /* Menus can't hold an invisible tap area, so a clear top and bottom border makes them 44px tall,

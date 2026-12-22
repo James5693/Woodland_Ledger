@@ -1,6 +1,6 @@
 # Crown of the Woods
 
-Our Root season in an app: a points-based league table, player pages, every game, faction and map stats, badges, a running-wins chart, a year recap and shareable result images.
+Our Root season in an app: a points-based league table, player pages, every game, faction and map stats, badges, a running-wins chart, seasons of any length with a crown for each winner, a season recap and shareable result images.
 
 Games are logged in a Google Sheet that only you can edit. The app reads the sheet each time it opens, so everyone's phone shows the latest results. It works offline with the last results it loaded.
 
@@ -30,6 +30,21 @@ csvUrl: "https://docs.google.com/spreadsheets/d/e/....../pub?gid=0&single=true&o
 
 You can also change each player's colour there, and which season the app opens on.
 
+### 3b. Publish the Seasons tab (optional)
+
+Do this to choose your own season length. Without it, each calendar year is a season.
+
+1. Choose **File > Share > Publish to web** again.
+2. On the **Link** tab, choose **Seasons** and **Comma-separated values (.csv)**, then copy the link. If there's a **Publish** button, select it first.
+3. Open **Published content & settings** and check that **Seasons** is ticked as well as **Games**. If only Games is ticked, the Seasons link won't load.
+4. Paste the link into `config.js` on the `seasonsUrl` line:
+
+```js
+seasonsUrl: "https://docs.google.com/spreadsheets/d/e/....../pub?gid=123456&single=true&output=csv",
+```
+
+The two links look almost the same; the number after `gid=` is what tells them apart.
+
 ### 4. Put it on GitHub Pages
 
 1. Create a new public repository, for example `woodland-ledger`.
@@ -53,7 +68,7 @@ Add one row per player to the **Games** tab (the Google Sheets app on your phone
 |---|---|---|---|---|---|---|---|---|
 | 12 | 2027-03-01 | 2027-03-09 | Wheeler | Eyrie Dynasties | Won (points) | 30 | Winter | |
 | 12 | | | Bouncer | Marquise de Cat | | 24 | | |
-| 12 | | | James | Vagabond | | 19 | | |
+| 12 | | | James | Vagabond (Tinker) | | 19 | | |
 | 12 | | | Kev | Lizard Cult | | 17 | | |
 
 - Everyone in the same game shares a game number.
@@ -62,7 +77,7 @@ Add one row per player to the **Games** tab (the Google Sheets app on your phone
 - Put in the winner's score for a points win, and both scores for a coalition. Game pages, the games list and shared images show the winning score with how it was won under it. Leave the score blank for a dominance winner.
 - Names don't need matching capitals: "james" and "James" are the same player, shown as spelt in `config.js` (or as first typed).
 - Factions can be full names, short names or nicknames in any capitals ("cats", "Eyrie", "otters"), and a small typo still matches: "Marquis de Cat" counts as Marquise de Cat. Anything that isn't close to a faction shows as its own grey faction, so it's easy to spot and fix.
-- For the Vagabond, pick its character in the Faction column, like **Vagabond (Tinker)**. All 12 are in the template's dropdown: Thief, Tinker, Ranger, Vagrant, Arbiter, Scoundrel, Adventurer, Harrier, Ronin, Cheat, Gladiator and Jailor. "Vagabond - Tinker", "Tinker Vagabond", just "Tinker" or "Tinkerer" work too. Plain **Vagabond** still works, for older games or when you don't know.
+- For the Vagabond, pick it with its character in the Faction column, like **Vagabond (Tinker)**. The dropdown lists all 12: Thief, Tinker, Ranger, Vagrant, Arbiter, Scoundrel, Adventurer, Harrier, Ronin, Cheat, Gladiator and Jailor. Typed by hand, "Vagabond - Tinker", "Tinker Vagabond", just "Tinker" or "Tinkerer" work too. An old row that just says "Vagabond" still counts as the Vagabond, without a character.
 - If a player is listed twice in the same game, only their first row counts.
 - Dates can be typed as 2027-01-05, 5/1/2027, 5 Jan 2027 or January 5, 2027. A date that doesn't exist, like 31/02/2027, is ignored.
 - A game's rows should sit together. Its dates and map can go on any of its rows, though the first row is tidiest.
@@ -79,12 +94,34 @@ The app also shows how long each game took, the average, quickest and longest ga
 
 ## Seasons
 
-Keep logging every year's games in the same sheet. The picker at the top of each screen switches between years, plus **All time**.
+Keep logging every game in the same sheet. Seasons are set on the **Seasons** tab, one row per season:
 
-- The app opens on the current year. If this year has no games yet (say, 1 January), it opens on the latest year that does.
-- Game numbers can restart at 1 each January or keep counting up; either works.
-- A game belongs to the year it finished, or the year it started while it's still going. A row with no dates counts towards the year of the last date above it, so put the dates on the first row of each game.
+| Season | Starts | Length | Ends |
+|---|---|---|---|
+| Season 1 | 2027-01-01 | 6 months | |
+
+- **Season** is a name, or leave it blank for Season 1, Season 2 and so on.
+- **Length** is 3 months, 6 months, 9 months or 1 year from the dropdown (other lengths like "4 months" work too). Leave it blank to keep the length of the row above.
+- **When a season runs its full length, the next one starts by itself**, with the same length and the next number. You only touch the tab to change something.
+- **To end a season and start a new one**, add a row with the new start date. The season before ends the day before, and the new row's length carries on from there.
+- **To finish a season early and take a break**, type an **Ends** date. No new season starts until you add the next row; games finished in the break count in their year and All time only.
+
+The picker at the top of each screen lists the seasons that have started, then each year, then **All time**. Everything follows it: the table, player and faction pages, Games, Stats, badges and the recap.
+
+- The app opens on the season going on now. If you haven't set up a Seasons tab, each calendar year is a season, as before.
+- A game belongs to the season (and year) it finished in, or the one it started in while it's still going. A row with no dates counts towards the season of the last date above it, so put the dates on the first row of each game.
+- Game numbers can restart at 1 each season or year, or keep counting up; either works.
 - To always open on a particular year, or on All time, set `defaultSeason` in `config.js` to `2027` or `"all"`.
+
+### The crown and past seasons
+
+Whoever is top of the table when a season ends wins its crown. Players level on score and head to head share it. On Home, a strip under the picker shows the season's dates and how many days are left; tap it, or **All seasons** on the Recap tab, for the Seasons page:
+
+- **This season**: how far through it is, games so far and who's leading.
+- **Crowns**: how many seasons each player has won, and which.
+- **Past seasons**: each one's winner, 2nd and 3rd, dates and number of games. Tap one for its page, with the final table, a few facts (most wins, most picked faction, highest score, game of the season) and every game. **Show this season across the app** switches the picker to it.
+
+Crowns also show on each player's page.
 
 New games reach the app within about five minutes, because Google refreshes published sheets every few minutes. Reopen the app, or tap the refresh button on Home.
 
@@ -98,7 +135,7 @@ Replace the files in the repository. Everyone gets the new version the next time
 |---|---|
 | `index.html` | The app's layout and styling |
 | `app.js` | Reads the sheet and works out every stat, badge and recap card |
-| `config.js` | Your settings: the sheet link, which season to open on, player colours and league points |
+| `config.js` | Your settings: the sheet and Seasons links, which season to open on, player colours and league points |
 | `demo-data.js` | Sample games, shown only until the sheet link is set |
 | `sw.js` | Lets the app open without a connection |
 | `manifest.webmanifest`, `icons/` | The home-screen name and icon |
@@ -166,7 +203,7 @@ The Stats tab also has:
 
 A row of shortcuts along the top of Stats jumps to each part (Factions, Matchups, Line-ups, Maps, Close games, Scores, Records and Activity). It stays at the top as you scroll and lights up the part you're in.
 
-The Stats tab ends with **Activity**: games finished each month (or each season in All time), the busiest month, the most games on the go at once, how often a game finishes and the longest wait between results.
+The Stats tab ends with **Activity**: games finished each month of the season or year (or each year in All time), the busiest month, the most games on the go at once, how often a game finishes and the longest wait between results.
 
 The Recap tab has a **season timeline** under the slides: the season's first game, each player's first win, who leads after five games and every change at the top, group records as they're broken (biggest win, highest score, longest winning run, quickest win), the bigger badges, and milestones at 10, 25 and 50 games. Tap a moment to see the game.
 

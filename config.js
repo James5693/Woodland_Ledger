@@ -4,9 +4,13 @@ window.LEDGER_CONFIG = {
   // Leave it empty to see the app with sample games.
   csvUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vTvAN-N90w6Em0XZpvgLDEsxwDj3gDk1YPOcE9l7DJKLKdTDBndq84wPPaqRmnSDg/pub?gid=1238481213&single=true&output=csv",
 
-  // Which season the app opens on. "auto" opens on this year, or the latest year
-  // with games if this year has none yet. Use a year (2027) or "all" to fix it.
-  // Everyone can still switch years with the picker at the top of each screen.
+  // The Seasons tab's "Publish to web" CSV link, published the same way as the games link
+  // but choosing the Seasons sheet. Leave it empty and each calendar year is a season.
+  seasonsUrl: "",
+
+  // Which season the app opens on. "auto" opens on the season going on now (or the
+  // latest one with games); without a Seasons tab, on this year. Use a year (2027) or
+  // "all" to fix it. Everyone can still switch with the picker at the top of each screen.
   defaultSeason: "auto",
 
   // Your group: these names are offered under "Whose phone is this?" from day one,

@@ -3,9 +3,10 @@
   'use strict';
 
   /* ---------- Settings ---------- */
-  const CFG = Object.assign({ csvUrl: '', season: 2027, players: {}, usDates: false, placePoints: [40, 30, 20, 10], startingGames: 10, hiddenPlayers: ['Hidden'] }, window.LEDGER_CONFIG || {});
+  const CFG = Object.assign({ csvUrl: '', seasonsUrl: '', season: 2027, players: {}, usDates: false, placePoints: [40, 30, 20, 10], startingGames: 10, hiddenPlayers: ['Hidden'] }, window.LEDGER_CONFIG || {});
   const CSV_URL = String(CFG.csvUrl || '').trim();
   const DEMO = !CSV_URL;
+  const SEASONS_URL = String(CFG.seasonsUrl || '').trim();
   const OPEN_ON = /^\d{4}$/.test(String(CFG.defaultSeason ?? '')) ? Number(CFG.defaultSeason) : (CFG.defaultSeason === 'all' ? 'all' : 'auto');
   const PAPER = CFG.paperCards === true;
   // Someone who plays but doesn't want stats: their row counts for finishing order and points
@@ -14,7 +15,7 @@
   const isHidden = name => HIDDEN.has(String(name || '').trim().toLowerCase());
   const vis = g => g.rows.filter(r => !r.hidden);   // the rows anyone sees
   const CONFIG_PLAYERS = Object.keys(CFG.players || {}).map(n => n.trim()).filter(n => n && !isHidden(n));
-  const STORE = { data: 'woodland-ledger:data:v1', me: 'woodland-ledger:me', asked: 'woodland-ledger:asked-me' };
+  const STORE = { data: 'woodland-ledger:data:v1', seasons: 'woodland-ledger:seasons:v1', me: 'woodland-ledger:me', asked: 'woodland-ledger:asked-me' };
 
   /* ---------- Reference data ---------- */
   const FACTIONS = [
@@ -426,6 +427,113 @@
     return games;
   }
 
+  /* ---------- Seasons ---------- */
+  const DAY = 864e5;
+  const fromT = t => { const x = new Date(t); return makeDate(x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate()); };
+  // The same day some months on; the 31st becomes the last day of a shorter month.
+  const addMonths = (d, k) => {
+    const i = d.y * 12 + (d.m - 1) + k, y = Math.floor(i / 12), m = (i % 12) + 1;
+    return makeDate(y, m, Math.min(d.d, new Date(Date.UTC(y, m, 0)).getUTCDate()));
+  };
+  const todayDate = () => { const n = new Date(); return makeDate(n.getFullYear(), n.getMonth() + 1, n.getDate()); };
+  // How long a season lasts, in months: "3 months", "6", "9m", "1 year", "a year". Null if it can't be read.
+  function readLength(raw) {
+    const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!s) return null;
+    if (/^(a |one )?(year|yr)$|^(annual|annually|yearly)$/.test(s)) return 12;
+    if (/^(a |one )?quarter$/.test(s)) return 3;
+    const m = s.match(/^(\d+(?:\.\d+)?) ?(y|yrs?|years?|m|mos?|mths?|months?)?\.?$/);
+    if (!m) return null;
+    const months = (m[2] && m[2][0] === 'y' ? 12 : 1) * parseFloat(m[1]);
+    return Number.isInteger(months) && months >= 1 && months <= 120 ? months : null;
+  }
+  const lengthText = n => (n % 12 ? plural(n, 'month') : n === 12 ? '1 year' : `${n / 12} years`);
+
+  // Seasons from the Seasons tab. Each row starts a season on its date and lasts its length (a blank length keeps
+  // the one above). A later row ends the season before it; an end date finishes one on that day and leaves a break
+  // until the next row. A season that runs its full length is followed straight away by another of the same
+  // length, and so on up to today.
+  function buildSeasons(rows, upTo) {
+    if (!rows.length) return [];
+    const head = rows[0].map(h => String(h).trim().toLowerCase());
+    const find = (...names) => {
+      for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; }
+      for (const n of names) { const i = head.findIndex(h => h.startsWith(n)); if (i >= 0) return i; }
+      return -1;
+    };
+    const ci = { name: find('season', 'name'), start: find('starts', 'start', 'from', 'begins'), len: find('length', 'lasts', 'duration'), end: find('ends', 'end', 'finishes', 'finish', 'until') };
+    if (ci.start < 0) throw new Error('format');
+    const byStart = new Map();
+    for (const r of rows.slice(1)) {
+      const cell = i => (i >= 0 ? String(r[i] ?? '').trim() : '');
+      const start = parseDate(cell(ci.start));
+      if (!start) continue;
+      const end = parseDate(cell(ci.end));
+      byStart.set(start.key, { name: cell(ci.name).replace(/\s+/g, ' ').slice(0, 40), start, len: readLength(cell(ci.len)), end: end && end.t >= start.t ? end : null });
+    }
+    const list = [...byStart.values()].sort((a, b) => a.start.t - b.start.t);
+    const out = [];
+    let len = 12;
+    list.forEach((row, i) => {
+      len = row.len || len;
+      const next = list[i + 1] ? list[i + 1].start : null;
+      // Counted from the row's own date each time, so seasons starting on the 31st don't drift.
+      for (let k = 0; out.length < 600; k++) {
+        const start = k ? addMonths(row.start, k * len) : row.start;
+        if (k && (start.t > upTo || (next && start.t >= next.t))) break;
+        let end = fromT(addMonths(row.start, (k + 1) * len).t - DAY), how = 'length';
+        if (!k && row.end) { end = row.end; how = 'date'; }
+        if (next && end.t >= next.t) { end = fromT(next.t - DAY); how = 'next'; }
+        out.push({ name: k ? '' : row.name, start, end, len, how, auto: k > 0 });
+        if (how !== 'length') break;
+      }
+    });
+    const used = new Set();
+    out.forEach((x, i) => {
+      let name = x.name || `Season ${i + 1}`;
+      if (used.has(name.toLowerCase())) name = `${name} (${MON[x.start.m - 1]} ${x.start.y})`;
+      used.add(name.toLowerCase());
+      Object.assign(x, { name, n: i + 1, id: 's' + x.start.key, days: Math.round((x.end.t - x.start.t) / DAY) + 1 });
+    });
+    return out;
+  }
+  // Without a Seasons tab, each calendar year is a season.
+  const yearSeasons = years => [...years].sort((a, b) => a - b).map((y, i) => ({ id: `y${y}`, year: y, name: String(y), n: i + 1, start: makeDate(y, 1, 1), end: makeDate(y, 12, 31), len: 12, how: 'year', auto: false, days: Math.round((Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1)) / DAY) }));
+  // Seasons run up to today, or the latest game if one is dated later (but no more than a year ahead).
+  const gameDay = g => g.date || g.after || g.before || null;
+  const horizon = games => {
+    const t = todayDate().t, latest = games.reduce((a, g) => Math.max(a, (gameDay(g) || { t: 0 }).t), 0);
+    return Math.max(t, Math.min(t + 366 * DAY, latest));
+  };
+
+  // Each game goes in the season its finish date falls in, or the date above it for an undated one. A game still
+  // being played belongs to the season going on now (it counts where it finishes), or by its start date during a
+  // break. Each season's first and last finished games are marked for the season badges.
+  function placeInSeasons(games, seasons) {
+    const today = todayDate();
+    const inSeason = d => seasons.find(x => x.start.t <= d.t && d.t <= x.end.t) || null;
+    const now = inSeason(today);
+    games.forEach(g => {
+      g.season = g.live && now ? now : inSeason(gameDay(g) || today);
+      g.sk = g.season ? g.season.id : null;
+    });
+    const done = games.filter(g => !g.live);
+    const groups = new Map();
+    done.forEach(g => {
+      Object.assign(g, { seasonFirst: false, seasonLast: false, seasonSize: 0, seasonOver: false });
+      if (g.sk == null) return;
+      if (!groups.has(g.sk)) groups.set(g.sk, []);
+      groups.get(g.sk).push(g);
+    });
+    groups.forEach(list => {
+      const x = list[0].season;
+      const over = x.end.t < today.t || done.some(g => g.season && g.season.start.t > x.end.t);
+      list[0].seasonFirst = true; list[list.length - 1].seasonLast = true;
+      list.forEach(g => { g.seasonSize = list.length; g.seasonOver = over; });
+    });
+    return games;
+  }
+
   /* ---------- Working out the numbers ---------- */
   /* ---------- League points ---------- */
   // Points for each finishing place in a game. A game with as many players as the list
@@ -610,8 +718,9 @@
       const rated = [...fRun.entries()].filter(([, v]) => v.plays >= 5).map(([f, v]) => [f, v.wins / v.plays]);
       const lowest = rated.length >= 2 ? Math.min(...rated.map(x => x[1])) : null;
       const nextYear = gi < games.length - 1 ? games[gi + 1].year : null;
-      const seasonStart = gi === 0 || games[gi - 1].year !== g.year;
-      const seasonOver = gi < games.length - 1 ? nextYear !== g.year : g.year != null && g.year < today.getFullYear();
+      const placed = g.seasonFirst !== undefined;
+      const seasonStart = placed ? g.seasonFirst : gi === 0 || games[gi - 1].year !== g.year;
+      const seasonOver = placed ? g.seasonLast && g.seasonOver : gi < games.length - 1 ? nextYear !== g.year : g.year != null && g.year < today.getFullYear();
       for (const r of g.rows) {
         if (r.hidden) continue;
         const p = P(r.player);
@@ -704,9 +813,9 @@
 
       // Moments for the timeline
       const seen = g.winners.filter(w => !w.hidden);
-      if (seasonStart) moment(g, 'founder', `${g.year ? `The ${g.year} season starts` : 'The first game'}${seen.length ? `: <b>${esc(listAnd(seen.map(w => w.player)))}</b> ${seen.length > 1 ? 'win' : 'wins'} game ${esc(g.id)}` : ` with game ${esc(g.id)}`}`);
-      if ([10, 25, 50, 75, 100, 150, 200].includes(g.seq)) moment(g, 'regular', `${g.seq} games played ${state.year === 'all' ? 'in all' : 'this season'}`);
-      seen.forEach(w => { if (P(w.player).wins === 1 && !(seasonStart && g.seq === 1)) moment(g, 'first', `<b>${esc(w.player)}</b> gets ${state.year === 'all' ? 'their' : 'their season\'s'} first win, as ${esc(facShort(w))}`); });
+      if (seasonStart) moment(g, 'founder', `${g.season && !g.season.year ? `${esc(g.season.name)} starts` : g.year ? `The ${g.year} season starts` : 'The first game'}${seen.length ? `: <b>${esc(listAnd(seen.map(w => w.player)))}</b> ${seen.length > 1 ? 'win' : 'wins'} game ${esc(g.id)}` : ` with game ${esc(g.id)}`}`);
+      if ([10, 25, 50, 75, 100, 150, 200].includes(g.seq)) moment(g, 'regular', `${g.seq} games played ${state.year === 'all' ? 'in all' : `this ${periodNoun()}`}`);
+      seen.forEach(w => { if (P(w.player).wins === 1 && !(seasonStart && g.seq === 1)) moment(g, 'first', `<b>${esc(w.player)}</b> gets ${state.year === 'all' ? 'their' : `their ${periodNoun()}'s`} first win, as ${esc(facShort(w))}`); });
       if (margin != null && !pointsWin.hidden) {
         if (best.margin != null && margin > best.margin && g.seq > 3) moment(g, 'steamroller', `Biggest win yet: <b>${esc(pointsWin.player)}</b> by ${plural(margin, 'point')}`);
         if (best.margin == null || margin > best.margin) best.margin = margin;
@@ -770,9 +879,12 @@
     });
     // Never missed one: played every game of a season that's finished (at least 5 games).
     const bySeason = new Map();
-    games.forEach(g => { if (g.year != null) { if (!bySeason.has(g.year)) bySeason.set(g.year, []); bySeason.get(g.year).push(g); } });
+    const seasonKey = g => (g.seasonFirst !== undefined ? g.sk : g.year);
+    games.forEach(g => { const k = seasonKey(g); if (k != null) { if (!bySeason.has(k)) bySeason.set(k, []); bySeason.get(k).push(g); } });
     bySeason.forEach((list, y) => {
-      const over = y < today.getFullYear() || games.some(g => g.year > y);
+      // A whole season, finished: in a view that only has part of one, it doesn't count.
+      const f = list[0];
+      const over = f.seasonFirst !== undefined ? f.seasonOver && list.length === f.seasonSize : y < today.getFullYear() || games.some(g => g.year > y);
       if (!over || list.length < 5) return;
       players.forEach(p => { if (list.every(g => g.rows.some(r => r.player === p.name))) earn(p, 'nevermissed', list[list.length - 1]); });
     });
@@ -892,13 +1004,38 @@
   }
 
   /* ---------- State ---------- */
-  const state = { all: [], live: [], years: [], year: null, colours: new Map(), model: null, source: null, at: 0, error: null, loading: false, filters: { player: '', faction: '', map: '' }, intro: true, scroll: {}, lastHash: '', open: new Set() };
+  const state = { all: [], live: [], years: [], year: null, seasons: [], realSeasons: false, seasonsCsv: null, seasonError: null, seasonNote: null, summaries: null, colours: new Map(), model: null, source: null, at: 0, error: null, loading: false, filters: { player: '', faction: '', map: '' }, intro: true, scroll: {}, lastHash: '', open: new Set() };
   const M = () => state.model;
   const me = () => { const n = store.get(STORE.me); return n && state.colours.has(n) ? n : null; };
   const colour = n => state.colours.get(n) || '#9CA3A0';
   // Everyone the app knows: by standings when there are results, then config.js, then anyone else in the sheet.
   const knownPlayers = () => [...new Set([...(M() ? M().board.map(p => p.name) : []), ...CONFIG_PLAYERS, ...[...state.colours.keys()].sort()])];
-  const yearLabel = () => (state.year === 'all' ? 'all time' : String(state.year));
+  // What the app is showing: 'all', a year (a number), or a season from the Seasons tab ('s' and its start date).
+  const isSeasonId = v => typeof v === 'string' && v[0] === 's';
+  const seasonById = id => state.seasons.find(x => x.id === id) || null;
+  const periodKind = (v = state.year) => (v === 'all' ? 'all' : isSeasonId(v) ? 'season' : 'year');
+  const periodLabel = (v = state.year) => (v === 'all' ? 'All time' : isSeasonId(v) ? (seasonById(v) || { name: 'Season' }).name : String(v));
+  // "the season" in a sentence, or "the year" once seasons aren't calendar years.
+  const periodNoun = (v = state.year) => (periodKind(v) === 'year' && state.realSeasons ? 'year' : 'season');
+  // A game still being played shows in the current year too, wherever it started.
+  const inPeriod = (g, v = state.year) => v === 'all' || (isSeasonId(v) ? g.sk === v : g.year === v || (g.live && v === new Date().getFullYear()));
+  const readPeriod = raw => (raw === 'all' ? 'all' : isSeasonId(raw) ? raw : Number(raw));
+  const periodExists = v => (isSeasonId(v) ? state.realSeasons && !!seasonById(v) : state.years.includes(v));
+  const yearLabel = () => (state.year === 'all' ? 'all time' : periodLabel());
+  const gotyName = (v = state.year) => (v === 'all' ? 'Game of all time' : periodKind(v) === 'season' ? 'Game of the season' : 'Game of the year');
+  // A season that runs over New Year shows years alongside months.
+  const spansYears = (v = state.year) => { const x = isSeasonId(v) && seasonById(v); return !!x && x.start.y !== x.end.y; };
+  // The months a view covers, for its bar charts: a year's twelve, or each month of a season.
+  function periodMonths(v = state.year) {
+    if (v === 'all') return null;
+    if (isSeasonId(v)) {
+      const x = seasonById(v), out = [];
+      if (!x) return [];
+      for (let d = makeDate(x.start.y, x.start.m, 1); d && d.t <= x.end.t && out.length < 120; d = addMonths(d, 1)) out.push({ y: d.y, m: d.m });
+      return out;
+    }
+    return MONTHS.map((_, i) => ({ y: v, m: i + 1 }));
+  }
 
   // Colours stay the same whichever year is showing: config first, then the palette in name order.
   function assignColours(names) {
@@ -913,16 +1050,24 @@
     return colours;
   }
 
-  // Opens on this year if it has games, otherwise the latest year that does.
+  // Opens on the season going on now, or the latest one with games; without seasons, on this year if it has games,
+  // otherwise the latest year that does.
   function defaultYear() {
     const now = new Date().getFullYear();
     if (OPEN_ON === 'all') return 'all';
     if (typeof OPEN_ON === 'number') return OPEN_ON;
+    if (state.realSeasons) {
+      const t = todayDate().t;
+      const cur = state.seasons.find(x => x.start.t <= t && t <= x.end.t);
+      if (cur) return cur.id;
+      const latest = [...state.seasons].reverse().find(x => state.all.some(g => g.sk === x.id));
+      if (latest) return latest.id;
+    }
     return state.years.includes(now) ? now : (state.years[0] ?? now);
   }
 
   function applyYear() {
-    const games = state.year === 'all' ? state.all : state.all.filter(g => g.year === state.year);
+    const games = state.all.filter(g => inPeriod(g));
     state.live = games.filter(g => g.live);
     state.model = analyse(games.filter(g => !g.live), allTimeBadges(state.all.filter(g => !g.live)));
     state.filters = { player: '', faction: '', map: '' };
@@ -932,8 +1077,9 @@
     try {
       state.all = buildGames(parseCSV(csv || ''));
       state.years = [...new Set(state.all.map(g => g.year).filter(y => y != null))].sort((a, b) => b - a);
+      setSeasons();
       state.colours = assignColours([...new Set([...CONFIG_PLAYERS, ...state.all.flatMap(g => g.rows.filter(r => !r.hidden).map(r => r.player))])].sort());
-      if (state.year == null || (state.year !== 'all' && !state.years.includes(state.year) && state.year !== defaultYear())) state.year = defaultYear();
+      checkYear();
       applyYear();
       state.source = source; state.at = at;
       if (state.error === 'format') state.error = null;
@@ -942,34 +1088,80 @@
     }
   }
 
-  function yearPicker() {
-    const opts = [...state.years];
-    if (typeof state.year === 'number' && !opts.includes(state.year)) opts.unshift(state.year);
-    opts.sort((a, b) => b - a);
-    return `<select class="chip year" data-year aria-label="Season">${opts.map(y => `<option value="${y}"${y === state.year ? ' selected' : ''}>${y}</option>`).join('')}<option value="all"${state.year === 'all' ? ' selected' : ''}>All time</option></select>`;
+  // Keeps what's showing if it still exists after new data comes in; otherwise goes back to the default.
+  function checkYear() {
+    if (state.year == null || (state.year !== 'all' && !periodExists(state.year) && state.year !== defaultYear())) state.year = defaultYear();
   }
 
-  async function load() {
-    if (DEMO) { setData(window.LEDGER_DEMO_CSV || '', Date.now(), 'demo'); render(); return; }
-    // A link that isn't a web address can't be a published sheet: say so, rather than blaming the connection.
-    if (!/^https?:\/\//i.test(CSV_URL)) { state.error = 'not-csv'; render(); return; }
-    if (!state.model) {
-      try { const c = JSON.parse(store.get(STORE.data) || 'null'); if (c && c.csv) setData(c.csv, c.at, 'cache'); } catch { /* ignore a bad cache */ }
-      if (state.model) render();
+  // Seasons from the Seasons tab if it has any, otherwise calendar years, and each game placed in one.
+  function setSeasons() {
+    let seasons = [];
+    state.seasonNote = null;
+    if (state.seasonsCsv != null) {
+      try {
+        seasons = buildSeasons(parseCSV(state.seasonsCsv), horizon(state.all));
+        if (!seasons.length) state.seasonNote = 'empty';
+      } catch { state.seasonNote = 'format'; }
     }
-    state.loading = true; paintRefresh();
+    state.realSeasons = seasons.length > 0;
+    state.seasons = state.realSeasons ? seasons : yearSeasons(state.years);
+    placeInSeasons(state.all, state.seasons);
+    state.summaries = null;
+  }
+
+  // One picker for seasons, years and all time. Seasons appear once they've started.
+  function yearPicker() {
+    const years = [...state.years];
+    if (typeof state.year === 'number' && !years.includes(state.year)) years.push(state.year);
+    years.sort((a, b) => b - a);
+    const opt = (v, label) => `<option value="${esc(v)}"${v === state.year ? ' selected' : ''}>${esc(label)}</option>`;
+    if (!state.realSeasons) return `<select class="chip year" data-year aria-label="Season">${years.map(y => opt(y, y)).join('')}${opt('all', 'All time')}</select>`;
+    const t = todayDate().t;
+    const shown = state.seasons.filter(x => x.id === state.year || state.all.some(g => g.sk === x.id) || (x.start.t <= t && t <= x.end.t)).reverse();
+    return `<select class="chip year" data-year aria-label="Season or year">${shown.length ? `<optgroup label="Seasons">${shown.map(x => opt(x.id, x.name)).join('')}</optgroup>` : ''}${years.length ? `<optgroup label="Years">${years.map(y => opt(y, y)).join('')}</optgroup>` : ''}${opt('all', 'All time')}</select>`;
+  }
+
+  // One published sheet as text. A page instead of data, or a link that's refused, means it isn't a published CSV.
+  async function fetchCsv(url) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 15000);
-      const res = await fetch(CSV_URL + (CSV_URL.includes('?') ? '&' : '?') + 'v=' + Date.now(), { cache: 'no-store', signal: ctrl.signal });
-      clearTimeout(timer);
+      const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'v=' + Date.now(), { cache: 'no-store', signal: ctrl.signal });
       if (!res.ok) throw new Error(res.status >= 400 && res.status < 500 ? 'not-csv' : 'http');
       const text = await res.text();
       if (/^\s*</.test(text)) throw new Error('not-csv');
+      return text;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function load() {
+    if (DEMO) { state.seasonsCsv = window.LEDGER_DEMO_SEASONS || null; setData(window.LEDGER_DEMO_CSV || '', Date.now(), 'demo'); render(); return; }
+    // A link that isn't a web address can't be a published sheet: say so, rather than blaming the connection.
+    if (!/^https?:\/\//i.test(CSV_URL)) { state.error = 'not-csv'; render(); return; }
+    const seasonsLink = /^https?:\/\//i.test(SEASONS_URL);
+    if (!state.model) {
+      try {
+        const c = JSON.parse(store.get(STORE.data) || 'null');
+        if (c && c.csv) { if (seasonsLink) state.seasonsCsv = store.get(STORE.seasons); setData(c.csv, c.at, 'cache'); }
+      } catch { /* ignore a bad cache */ }
+      if (state.model) render();
+    }
+    state.loading = true; paintRefresh();
+    const [games, seasons] = await Promise.allSettled([fetchCsv(CSV_URL), seasonsLink ? fetchCsv(SEASONS_URL) : Promise.resolve(null)]);
+    // The Seasons tab: what came back, or the last copy that did when the connection failed.
+    if (!SEASONS_URL) { state.seasonsCsv = null; state.seasonError = null; }
+    else if (!seasonsLink) { state.seasonsCsv = null; state.seasonError = 'not-csv'; }
+    else if (seasons.status === 'fulfilled') { state.seasonsCsv = seasons.value; state.seasonError = null; store.set(STORE.seasons, seasons.value); }
+    else if (seasons.reason && seasons.reason.message === 'not-csv') { state.seasonsCsv = null; state.seasonError = 'not-csv'; }
+    else { state.seasonError = 'offline'; if (state.seasonsCsv == null) state.seasonsCsv = store.get(STORE.seasons); }
+    if (games.status === 'fulfilled') {
+      const text = games.value;
       setData(text, Date.now(), 'live');
       if (state.error !== 'format') { store.set(STORE.data, JSON.stringify({ csv: text, at: state.at })); state.error = null; }
-    } catch (e) {
-      state.error = e.message === 'not-csv' ? 'not-csv' : 'offline';
+    } else {
+      state.error = games.reason && games.reason.message === 'not-csv' ? 'not-csv' : 'offline';
+      // Games from the saved copy, with whatever seasons are known now.
+      if (state.all.length) { setSeasons(); checkYear(); applyYear(); }
     }
     state.loading = false;
     render();
@@ -1031,7 +1223,15 @@
     if (state.source === 'demo') return '<p class="banner">These are sample games. Add your Google Sheet link to <b>config.js</b> to show your own.</p>';
     if (state.error === 'not-csv') return '<p class="banner err">The sheet link isn\'t sending game data. In Google Sheets, use File, Share, Publish to web, choose the Games sheet and CSV, then paste that link into config.js.</p>';
     if (state.error === 'format') return '<p class="banner err">The sheet\'s first row needs at least the headings Game and Player, alongside Started, Finished, Faction, Result, Score, Map and Notes.</p>';
-    if (state.error === 'offline' && state.model) return `<p class="banner">Couldn't reach the sheet, so these are the results from ${esc(updatedText().replace('Updated ', '').replace(/^just now$/, 'a moment ago'))}.</p>`;
+    if (state.error === 'offline' && state.model) return `<p class="banner">Couldn't reach the sheet, so these are the results from ${esc(updatedText().replace('Updated ', '').replace(/^just now$/, 'a moment ago'))}.</p>` + seasonBanner();
+    return seasonBanner();
+  }
+  function seasonBanner() {
+    if (!SEASONS_URL || !state.all.length) return '';
+    if (state.seasonError === 'not-csv') return '<p class="banner err">The seasons link isn\'t sending season data. In Google Sheets, use File, Share, Publish to web, choose the Seasons sheet and CSV, then paste that link into config.js as seasonsUrl. Until then, each year is a season.</p>';
+    if (state.seasonNote === 'format') return '<p class="banner err">The Seasons sheet\'s first row needs the headings Season, Starts, Length and Ends. Until then, each year is a season.</p>';
+    if (state.seasonNote === 'empty') return '<p class="banner">The Seasons sheet has no start dates yet, so each year is a season for now.</p>';
+    if (state.seasonError === 'offline' && !state.realSeasons && state.error !== 'offline') return '<p class="banner">Couldn\'t reach the Seasons sheet, so each year is a season for now.</p>';
     return '';
   }
 
@@ -1039,9 +1239,18 @@
     if (state.error === 'not-csv' || state.error === 'format') return '<div class="empty"><h2>Nothing to show yet</h2><p>Once the sheet link above is fixed, your games will appear here.</p></div>';
     if (state.error === 'offline') return '<div class="empty"><h2>No games to show yet</h2><p>Connect to the internet and refresh to load the season.</p></div>';
     if (state.live.length) return '<div class="empty"><h2>No results yet</h2><p>They appear once a game has a winner. Games in progress are on the Games tab.</p></div>';
-    const other = state.years.find(y => y !== state.year);
-    if (state.all.length && other) return `<div class="empty"><h2>No ${esc(yearLabel())} games yet</h2><p>They'll appear here once they're in the sheet.</p><button class="btn ghost" style="width:auto;margin-top:16px" data-act="year" data-y="${other}">See ${other}</button></div>`;
+    const other = otherPeriod();
+    if (state.all.length && other != null) return `<div class="empty"><h2>No ${esc(yearLabel())} games yet</h2><p>They'll appear here once they're in the sheet.</p><button class="btn ghost" style="width:auto;margin-top:16px" data-act="year" data-y="${esc(other)}">See ${esc(periodLabel(other))}</button></div>`;
     return `<div class="empty"><h2>No games yet</h2><p>Add your first game to the sheet and it'll appear here.</p></div>`;
+  }
+
+  // Another season (or year) with games, for an empty view to point to.
+  function otherPeriod() {
+    if (periodKind() === 'season') {
+      const x = [...state.seasons].reverse().find(v => v.id !== state.year && state.all.some(g => g.sk === v.id));
+      if (x) return x.id;
+    }
+    return state.years.find(y => y !== state.year) ?? null;
   }
 
   /* ---------- Home ---------- */
@@ -1050,8 +1259,8 @@
     const head = `<header class="lt"><div><h1>Crown of the Woods</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}<span id="updated">${esc(updatedText())}</span></p></div>
       <div style="display:flex;gap:8px"><button class="iconbtn" data-act="who" aria-label="Choose whose phone this is">${ICON.person}</button>${DEMO ? '' : `<button class="iconbtn${state.loading ? ' spin' : ''}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button>`}</div></header>`;
     if (!m) return head + banner() + (state.loading ? '' : askWho() + emptyState());
-    if (!m.games.length) return head + banner() + askWho() + inProgress() + (state.live.length ? '<div class="empty"><h2>No results yet</h2><p>Standings appear here once a game has a winner.</p></div>' : emptyState());
-    return head + banner() + askWho() + leaderLine() + podium() + myCard() + inProgress() + standings() + lastGame() + recentBadges();
+    if (!m.games.length) return head + banner() + askWho() + seasonStrip() + inProgress() + (state.live.length ? '<div class="empty"><h2>No results yet</h2><p>Standings appear here once a game has a winner.</p></div>' : emptyState());
+    return head + banner() + askWho() + seasonStrip() + leaderLine() + podium() + myCard() + inProgress() + standings() + lastGame() + recentBadges();
   }
 
   function liveItem(g) {
@@ -1115,18 +1324,19 @@
     const p = n && M().players.get(n);
     if (!p) return '';
     const nextBadge = PROUD.find(b => !p.badges[b.id] && !b.allTime);
-    return `<section class="sec"><h2>Your season</h2><a class="card padded" style="display:block" href="${link('player', n)}">
+    return `<section class="sec"><h2>Your ${periodNoun()}</h2><a class="card padded" style="display:block" href="${link('player', n)}">
       <div style="display:flex;align-items:center;gap:14px">${tok(n, 'l')}<div style="flex:1;min-width:0"><div style="font-family:var(--serif);font-size:19px;font-weight:600;line-height:1.2">${cap(SCORE_WORD)} ${fmt1(p.league)}</div>
       <div style="color:var(--ink2);font-size:14px;margin-top:2px">${cap(rankText(p))}, ${fmt1(p.avgPoints)} points a game, ${plural(p.wins, 'win')}</div><div style="margin-top:6px">${formDots(p.form)} <span style="color:var(--ink3);font-size:12.5px;margin-left:4px">last five</span></div></div></div>
       ${nextBadge ? `<p style="margin:12px 0 0;color:var(--ink2);font-size:14px">Next badge: <b style="color:var(--ink)">${esc(nextBadge.name)}</b>. ${esc(nextBadge.desc)}.</p>` : ''}</a></section>`;
   }
 
-  function standings() {
-    const m = M();
-    const row = p => `<li><a class="row" href="${link('player', p.name)}">
+  const standingRow = p => `<li><a class="row" href="${link('player', p.name)}">
       <span class="rank">${p.rank || '–'}</span>
       <span class="who">${tok(p.name)}<span><span class="nm">${esc(p.name)}${p.name === me() ? ' <span class="pill" style="font-size:11px;padding:1px 7px">You</span>' : ''}</span><br><span class="meta">${plural(p.wins, 'win')}, ${fmt1(p.avgPoints)} a game</span><span class="formline">${formDots(p.form)}</span></span></span>
       <span class="num"><b>${fmt1(p.league)}</b><span>${GHOST ? 'score' : 'pts a game'}</span></span></a></li>`;
+  function standings() {
+    const m = M();
+    const row = standingRow;
     const rule = `${PTS.map(fmtPts).join(', ')} points for ${PTS.length === 4 ? '1st to 4th' : `1st to ${ordinal(PTS.length)}`} in each game.${GHOST ? ` The score is your average, with everyone starting on ${plural(GHOST, 'game')} of ${fmtPts(BASE)} points.` : ' Ranked by average points a game.'}`;
     const notes = m.tieNotes.length ? `<p class="hint tie-note">${m.tieNotes.map(esc).join(' ')}</p>` : '';
     return `<section class="sec"><h2>Standings</h2><p class="hint">${rule} <a href="#/points" style="color:var(--lantern)">How it works</a></p><div class="card"><ol class="rows">${m.ranked.map(row).join('')}</ol></div>${notes}</section>`;
@@ -1159,9 +1369,12 @@
   // What a game changed: who moved in the table, records and other moments, and badges earned.
   function gameChanges(g) {
     const n = M() && M().gameNotes.get(g.key);
-    if (!n) return g.year != null && state.year !== 'all' && g.year !== state.year
-      ? `<section class="sec"><h2>After this game</h2><div class="card padded"><p class="hint" style="margin:0 0 12px">This game is from ${esc(g.year)}, and the app is showing ${esc(state.year)}.</p><button class="btn ghost" style="margin:0" data-act="year" data-y="${esc(g.year)}">Show ${esc(g.year)}</button></div></section>`
-      : '';
+    if (!n) {
+      const home = periodKind() === 'season' && g.sk ? g.sk : g.year;
+      return home != null && state.year !== 'all' && !inPeriod(g)
+        ? `<section class="sec"><h2>After this game</h2><div class="card padded"><p class="hint" style="margin:0 0 12px">This game is from ${esc(periodLabel(home))}, and the app is showing ${esc(periodLabel())}.</p><button class="btn ghost" style="margin:0" data-act="year" data-y="${esc(home)}">Show ${esc(periodLabel(home))}</button></div></section>`
+        : '';
+    }
     const order = new Map(vis(g).map((r, i) => [r.player, i]));
     const moves = [...n.moves].filter(x => order.has(x.name)).sort((a, b) => order.get(a.name) - order.get(b.name)).map(x => {
       const what = !x.now ? 'Not in the table yet'
@@ -1179,7 +1392,7 @@
       const def = BADGES.find(x => x.id === b.id);
       return def ? item(b.id, `<b>${esc(b.player)}</b> earned ${esc(def.name)}${b.count > 1 ? ` <span class="times">×${b.count}</span>` : ''}`, def.desc) : '';
     }).join('');
-    return `<section class="sec"><h2>After this game</h2><p class="hint">Places and scores in the ${state.year === 'all' ? 'all-time' : esc(state.year)} table.</p><div class="card">${moves}</div>
+    return `<section class="sec"><h2>After this game</h2><p class="hint">Places and scores in the ${state.year === 'all' ? 'all-time' : esc(periodLabel())} table.</p><div class="card">${moves}</div>
       ${list ? `<ul class="gc-list card">${list}</ul>` : ''}</section>`;
   }
 
@@ -1264,7 +1477,7 @@
       return `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${ftok(r.faction)}<span><span class="nm">${esc(facName(r))}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}</span></span></span>${resultLabel(r)}</a></li>`; }).join('');
 
     return head + banner() + picker + swipeHint + `<div id="swipe">
-      <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${cap(rankText(p))}, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>
+      <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${cap(rankText(p))}, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>${crownLine(chosen)}
         ${compareWith ? `<a class="pill cmp-btn" href="#/compare/${encodeURIComponent(chosen)}/${encodeURIComponent(compareWith)}">${ICON.compare}Compare</a>` : ''}</div></div>
       <div class="tiles">${GHOST ? `<div class="tile"><b>${fmt1(p.league)}</b><span>League score</span></div>` : ''}<div class="tile"><b>${fmt1(p.avgPoints)}</b><span>Points a game</span></div><div class="tile"><b>${pct(p.wins, p.played)}%</b><span>Win rate</span></div>${GHOST ? '' : `<div class="tile"><b>${fmt1(p.avgScore)}</b><span>Average score</span></div>`}</div>
       <section class="sec"><div class="card">
@@ -1276,7 +1489,7 @@
         <div class="kv"><span>Most wins as</span><span class="val">${p.bestFaction ? `${ftok(p.bestFaction.faction, 's')}${esc(p.bestFaction.faction)}` : '–'}</span></div>
         <div class="kv"><span>How they win</span><span class="val types">${WIN_TYPES.filter(([k]) => p.winTypes[k]).map(([k, l]) => `<span class="pill">${l} ${p.winTypes[k]}</span>`).join('') || '<span style="color:var(--ink2);font-weight:500">No wins yet</span>'}</span></div>
       </div></section>
-      <section class="sec"><h2>Personal records</h2><p class="hint">${state.year === 'all' ? 'Across every season.' : `In ${esc(state.year)}.`} Tap one to see the game.</p><div class="card">${RECORDS.map(def => recordRow(def, p.rec[def.id])).join('')}</div></section>
+      <section class="sec"><h2>Personal records</h2><p class="hint">${state.year === 'all' ? 'Across every season.' : `In ${esc(periodLabel())}.`} Tap one to see the game.</p><div class="card">${RECORDS.map(def => recordRow(def, p.rec[def.id])).join('')}</div></section>
       ${fold('style', 'Play style', style.title, style.body)}
       ${spread ? fold('spread', 'Score spread', spread.tease, spread.body) : ''}
       ${fold('factions', 'Factions', `${known} of 13 played`, `<p class="hint" style="margin:0 2px 10px">Most played first. Average and best are victory points, from games with a score.</p><div class="card">${flist}</div>`)}
@@ -1385,7 +1598,7 @@
     const head = `<div class="fhero" style="--fc:${shown.color}">${back}<div class="phead">${ftok(name, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(name)}</h1><p>${about}</p>${state.all.length ? `<p style="margin-top:8px">${yearPicker()}</p>` : ''}</div></div></div>`;
     const plays = [];
     (m ? m.games : []).forEach(g => vis(g).forEach(r => { if (r.faction === name) plays.push({ g, r }); }));
-    if (!plays.length) return head + `<div class="empty"><h2>Not played ${state.year === 'all' ? 'yet' : `in ${esc(state.year)}`}</h2><p>Its stats will appear once someone picks it.</p></div>`;
+    if (!plays.length) return head + `<div class="empty"><h2>Not played ${state.year === 'all' ? 'yet' : `in ${esc(periodLabel())}`}</h2><p>Its stats will appear once someone picks it.</p></div>`;
     const wins = plays.filter(x => x.r.win);
     const scores = plays.filter(x => x.r.score != null && !x.r.hidden);
     const avgScore = scores.length ? scores.reduce((a, x) => a + x.r.score, 0) / scores.length : null;
@@ -1653,6 +1866,24 @@
   }
 
   /* ---------- Games ---------- */
+  // One finished game in a list: the winner, how they won, your place, and when.
+  function gameItem(g) {
+    const mine = me();
+    const w = g.winners.filter(r => !r.hidden);
+    const best = !w.length && g.winners.length ? [...vis(g)].sort((a, b) => a.place - b.place)[0] : null;
+    const winLine = w.length ? `${w.map(r => tok(r.player, 's')).join('')}<span>${esc(listAnd(w.map(r => r.player)))}</span>`
+      : best ? `${tok(best.player, 's')}<span>${esc(best.player)}</span>` : '<span style="color:var(--ink2)">No winner logged</span>';
+    const top = Math.max(...w.map(r => (r.score == null ? -Infinity : r.score)));
+    const sub = w.length ? `${esc(listAnd(w.map(facShort)))}, ${esc(WIN_LABEL[g.winType].toLowerCase())} win${Number.isFinite(top) ? ` with ${esc(top)}` : ''}` : best ? `${ordinal(best.place)} as ${esc(facShort(best))}` : '';
+    const myRow = mine && g.rows.find(r => r.player === mine);
+    const myLine = myRow && !myRow.win ? `<div class="sub">You: ${ordinal(myRow.place)} as ${esc(facShort(myRow))}</div>` : '';
+    const edge = w.map(r => factionInfo(r.faction).color);
+    const edgeStyle = edge.length ? ` style="--e1:${edge[0]};--e2:${edge[edge.length - 1]}"` : '';
+    return `<a class="gitem${edge.length ? ' edged' : ''}" href="${link('game', g.key)}"${edgeStyle}><span class="gno">${esc(g.id)}<small>Game</small></span>
+      <span><span class="win">${winLine}</span><div class="sub">${sub}</div>${myLine}<div class="others">${vis(g).map(r => ftok(r.faction, 's')).join('')}</div></span>
+      <span class="when">${esc(fmtDate(g.date))}${g.days ? `<br>${esc(took(g))}` : ''}${g.map ? `<br>${esc(g.map)}` : ''}</span></a>`;
+  }
+
   function viewGames() {
     const m = M();
     const head = `<header class="lt">${trail(5)}<div><h1>Games</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}${m ? plural(m.games.length, 'game') + ' finished' + (state.live.length ? `, ${state.live.length} in progress` : '') : ''}</p></div></header>`;
@@ -1670,22 +1901,7 @@
     const keep = g => (!f.player || g.rows.some(r => r.player === f.player)) && (!f.faction || vis(g).some(r => r.faction === f.faction && (!f.player || r.player === f.player))) && (!f.map || g.map === f.map);
     const list = m.games.filter(keep).reverse();
     const live = state.live.filter(keep);
-    const mine = me();
-    const items = list.map(g => {
-      const w = g.winners.filter(r => !r.hidden);
-      const best = !w.length && g.winners.length ? [...vis(g)].sort((a, b) => a.place - b.place)[0] : null;
-      const winLine = w.length ? `${w.map(r => tok(r.player, 's')).join('')}<span>${esc(listAnd(w.map(r => r.player)))}</span>`
-        : best ? `${tok(best.player, 's')}<span>${esc(best.player)}</span>` : '<span style="color:var(--ink2)">No winner logged</span>';
-      const top = Math.max(...w.map(r => (r.score == null ? -Infinity : r.score)));
-      const sub = w.length ? `${esc(listAnd(w.map(facShort)))}, ${esc(WIN_LABEL[g.winType].toLowerCase())} win${Number.isFinite(top) ? ` with ${esc(top)}` : ''}` : best ? `${ordinal(best.place)} as ${esc(facShort(best))}` : '';
-      const myRow = mine && g.rows.find(r => r.player === mine);
-      const myLine = myRow && !myRow.win ? `<div class="sub">You: ${ordinal(myRow.place)} as ${esc(facShort(myRow))}</div>` : '';
-      const edge = w.map(r => factionInfo(r.faction).color);
-      const edgeStyle = edge.length ? ` style="--e1:${edge[0]};--e2:${edge[edge.length - 1]}"` : '';
-      return `<a class="gitem${edge.length ? ' edged' : ''}" href="${link('game', g.key)}"${edgeStyle}><span class="gno">${esc(g.id)}<small>Game</small></span>
-        <span><span class="win">${winLine}</span><div class="sub">${sub}</div>${myLine}<div class="others">${vis(g).map(r => ftok(r.faction, 's')).join('')}</div></span>
-        <span class="when">${esc(fmtDate(g.date))}${g.days ? `<br>${esc(took(g))}` : ''}${g.map ? `<br>${esc(g.map)}` : ''}</span></a>`;
-    }).join('');
+    const items = list.map(gameItem).join('');
     const liveHtml = live.length ? `<h2 class="glabel">In progress</h2><div class="glist">${live.map(liveItem).join('')}</div>${items ? '<h2 class="glabel">Finished</h2>' : ''}` : '';
     return head + banner() + filters + liveHtml + (items ? `<div class="glist">${items}</div>` : live.length ? '' : '<div class="empty"><h2>No games match</h2><p>Try a different player, faction or map.</p></div>');
   }
@@ -1705,10 +1921,138 @@
       : fmtDateLong(g.date);
     const winCols = vis(g).filter(r => r.win).map(r => factionInfo(r.faction).color);
     const hero = winCols.length ? ` style="--c1:${winCols[0]};--c2:${winCols[winCols.length - 1]}"` : '';
-    const goty = M() && M().goty && M().goty.g === g ? `<p class="goty">${ICON.toptable}${state.year === 'all' ? 'Game of all time' : `Game of the year${seasonDone(state.year) ? '' : ' so far'}`}</p>` : '';
+    const goty = M() && M().goty && M().goty.g === g ? `<p class="goty">${ICON.toptable}${gotyName()}${state.year === 'all' || seasonDone(state.year) ? '' : ' so far'}</p>` : '';
     return `<div class="ghero${winCols.length ? '' : ' plain'}"${hero}>${back}<header class="lt" style="margin-top:4px">${trail(7)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${esc(when)}${g.map ? `${g.days > 0 ? '. Played' : ''} on ${esc(g.map)}` : ''}</p>${goty}</div>${g.map ? mtok(g.map) : ''}</header></div>
       <div class="card">${gameResults(g)}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
       <button class="btn" data-act="share-game" data-id="${esc(g.key)}">${ICON.share}Share result</button>${gameChanges(g)}`;
+  }
+
+  /* ---------- Seasons ---------- */
+  // Each season's table worked out once per load: who won it, its games, and the facts for its page.
+  function seasonSummaries() {
+    if (state.summaries) return state.summaries;
+    const saved = state.all.map(g => g.seq);   // working out a season renumbers its games; put the view's numbers back after
+    const t = todayDate().t;
+    const list = state.seasons.map(x => {
+      const games = state.all.filter(g => !g.live && g.sk === x.id);
+      const live = state.all.filter(g => g.live && g.sk === x.id);
+      const m = games.length ? analyse(games, null) : null;
+      const status = x.end.t < t ? 'done' : x.start.t > t ? 'soon' : 'now';
+      return { s: x, games, live, m, status, champs: m ? m.ranked.filter(p => p.rank === 1) : [] };
+    });
+    state.all.forEach((g, i) => { g.seq = saved[i]; });
+    state.summaries = list;
+    return list;
+  }
+  const rangeText = x => (x.start.y === x.end.y ? `${fmtDate(x.start)} to ${fmtDate(x.end)} ${x.end.y}` : `${fmtDate(x.start)} ${x.start.y} to ${fmtDate(x.end)} ${x.end.y}`);
+  // How far through a season is: finished, not started, or days left.
+  function timeLeft(x) {
+    const t = todayDate().t;
+    if (t > x.end.t) return `Finished ${fmtDate(x.end)} ${x.end.y}`;
+    if (t < x.start.t) return `Starts ${fmtDate(x.start)} ${x.start.y}`;
+    const left = Math.round((x.end.t - t) / DAY) + 1;
+    return left === 1 ? 'Last day' : `${plural(left, 'day')} left`;
+  }
+  function seasonBar(x) {
+    const t = todayDate().t;
+    const gone = Math.max(0, Math.min(1, (Math.round((t - x.start.t) / DAY) + 1) / x.days));
+    const p = Math.round(gone * 100);
+    return `<span class="bar ss" role="img" aria-label="${p}% of ${esc(x.name)} gone"><i class="w" style="width:${p}%"></i></span>`;
+  }
+  // Ended before its length was up: an end date, or the next season starting early.
+  const endedEarly = x => !x.year && x.end.t < fromT(addMonths(x.start, x.len).t - DAY).t;
+  // The value the picker uses for a season: its id, or the year when seasons are years.
+  const periodOf = x => (x.year ? x.year : x.id);
+  const shownInPicker = x => x.year ? state.years.includes(x.year) : state.all.some(g => g.sk === x.id) || (x.start.t <= todayDate().t && todayDate().t <= x.end.t);
+  const crowned = (name, size = '') => `<span class="crowned${size ? ' ' + size : ''}">${tok(name, size)}<span class="cr">${ICON.crown}</span></span>`;
+  const crownsOf = name => seasonSummaries().filter(v => v.status === 'done' && v.champs.some(p => p.name === name)).map(v => v.s);
+  function crownLine(name) {
+    const won = crownsOf(name);
+    if (!won.length) return '';
+    return `<p class="crowns">${ICON.crown}<span>${won.length > 1 ? `${won.length} crowns: ` : 'Crowned in '}${esc(listAnd(won.map(x => x.name)))}</span></p>`;
+  }
+  const champText = (v, past) => {
+    const names = listAnd(v.champs.map(p => p.name)), score = fmt1(v.champs[0].league);
+    if (past) return v.champs.length > 1 ? `${names} shared the crown on ${score}` : `${names} took the crown on ${score}`;
+    return v.champs.length > 1 ? `${names} are level at the top on ${score}` : `${names} leads on ${score}`;
+  };
+
+  // On Home, when a season is showing: its dates and how far through it is.
+  function seasonStrip() {
+    if (!state.realSeasons || periodKind() !== 'season') return '';
+    const x = seasonById(state.year);
+    if (!x) return '';
+    return `<a class="sstrip" href="#/seasons"><span class="ss-top"><b>${esc(x.name)}</b><span>${esc(rangeText(x))}</span></span>${seasonBar(x)}<span class="ss-foot"><span>${esc(timeLeft(x))}</span><span class="ss-all">All seasons</span></span></a>`;
+  }
+
+  function viewSeasons() {
+    const real = state.realSeasons;
+    const head = `<header class="lt">${trail(10)}<div><h1>Seasons</h1><p class="sub">${real ? 'Who wore the crown, season by season.' : 'Who wore the crown, year by year.'}</p></div></header>`;
+    if (!state.all.length && !real) return head + banner() + emptyState();
+    const list = seasonSummaries();
+    const done = list.filter(v => v.status === 'done');
+    const now = list.filter(v => v.status === 'now' && (real || v.games.length || v.live.length));
+    const soon = list.filter(v => v.status === 'soon' && (!v.s.auto || v.games.length));
+    const crowns = new Map();
+    done.forEach(v => v.champs.forEach(p => { if (!crowns.has(p.name)) crowns.set(p.name, []); crowns.get(p.name).push(v.s); }));
+    const tally = [...crowns].sort((a, b) => (b[1].length - a[1].length) || (b[1][b[1].length - 1].n - a[1][a[1].length - 1].n) || a[0].localeCompare(b[0]));
+    const firstNow = now[0];
+    const crownSec = `<section class="sec"><h2>Crowns</h2><p class="hint">Top of the table when a ${real ? 'season' : 'year'} ends wins the crown.</p>${tally.length
+      ? `<div class="card">${tally.map(([name, won]) => `<a class="frow" href="${link('player', name)}">${crowned(name)}<div><div class="nm">${esc(name)}${esc(you(name))}</div><div class="meta">${esc(listAnd(won.map(x => x.name)))}</div></div><div class="pct">${won.length}<span>${won.length === 1 ? 'crown' : 'crowns'}</span></div></a>`).join('')}</div>`
+      : `<div class="card padded"><p class="hint" style="margin:0">No ${real ? 'season' : 'year'} has finished yet.${firstNow ? ` The first crown goes to whoever tops ${esc(firstNow.s.name)} when it ends on ${esc(fmtDate(firstNow.s.end))} ${firstNow.s.end.y}.` : ''}</p></div>`}</section>`;
+    const nowCard = v => {
+      const x = v.s, played = v.games.length;
+      return `<a class="card padded scur" href="${link('season', x.id)}"><span class="ss-top"><b>${esc(x.name)}</b><span>${x.year ? 'This year' : esc(rangeText(x))}</span></span>${seasonBar(x)}
+        <span class="ss-foot"><span>${esc(timeLeft(x))}</span><span>${played ? plural(played, 'game') + ' so far' : 'No games yet'}${v.live.length ? `, ${v.live.length} in progress` : ''}</span></span>
+        ${v.champs.length ? `<span class="scur-lead">${crowned(v.champs[0].name, 's')}<span>${esc(champText(v, false))}</span></span>` : ''}</a>`;
+    };
+    const nowSec = now.length ? `<section class="sec"><h2>This ${real ? 'season' : 'year'}</h2>${now.map(nowCard).join('')}</section>` : '';
+    const soonSec = soon.length ? `<section class="sec"><h2>Coming up</h2><div class="card">${soon.map(v => `<div class="kv"><span>${esc(v.s.name)}</span><span class="val">Starts ${esc(fmtDate(v.s.start))} ${v.s.start.y}, ${esc(lengthText(v.s.len))}</span></div>`).join('')}</div></section>` : '';
+    const pastRow = v => {
+      const x = v.s, c = v.champs;
+      const second = v.m ? v.m.ranked.filter(p => p.rank === 2) : [], third = v.m ? v.m.ranked.filter(p => p.rank === 3) : [];
+      const others = [second.length ? `${listAnd(second.map(p => p.name))} 2nd` : '', third.length ? `${listAnd(third.map(p => p.name))} 3rd` : ''].filter(Boolean).join(', ');
+      const lead = c.length ? crowned(c[0].name) : '<span class="ftok" style="--c:#56605A" aria-hidden="true">–</span>';
+      const line1 = c.length ? `${champText(v, true)}.${others ? ` ${others}.` : ''}` : v.games.length ? 'No scored games.' : 'No games played.';
+      const line2 = [x.year ? '' : rangeText(x), endedEarly(x) ? 'ended early' : ''].filter(Boolean).join(', ');
+      return `<a class="frow srow" href="${link('season', x.id)}">${lead}<div><div class="nm">${esc(x.name)}</div><div class="meta">${esc(line1)}</div>${line2 ? `<div class="meta dim">${esc(line2)}</div>` : ''}</div><div class="pct">${v.games.length}<span>${v.games.length === 1 ? 'game' : 'games'}</span></div></a>`;
+    };
+    const pastSec = done.length ? `<section class="sec"><h2>Past ${real ? 'seasons' : 'years'}</h2><div class="card">${[...done].reverse().map(pastRow).join('')}</div></section>` : '';
+    const how = real
+      ? '<p class="hint" style="margin:0">To start a new season, add a row to the Seasons tab with its start date; that ends the one before it. To finish a season early, type an end date, and the next season waits for its own row. When a season runs its full length, the next one starts by itself.</p>'
+      : '<p class="hint" style="margin:0">Each season is a calendar year. To choose your own length, like 3 or 6 months, add a Seasons tab to the sheet. The README explains how.</p>';
+    return head + banner() + nowSec + crownSec + soonSec + pastSec + `<section class="sec"><h2>How seasons work</h2><div class="card padded">${how}</div></section>`;
+  }
+
+  function viewSeason(id) {
+    const back = `<a class="back" href="#/seasons">${ICON.back}Seasons</a>`;
+    const v = seasonSummaries().find(x => x.s.id === id);
+    if (!v) return back + '<div class="empty"><h2>Season not found</h2><p>It may have changed in the sheet.</p></div>';
+    const x = v.s, m = v.m;
+    const sub = x.year ? (v.status === 'done' ? 'Finished' : timeLeft(x))
+      : `${rangeText(x)}. ${lengthText(x.len)}${endedEarly(x) ? ', ended early' : ''}${v.status === 'done' ? ', finished' : `. ${timeLeft(x)}`}`;
+    const head = `${back}<header class="lt" style="margin-top:4px">${trail(11)}<div><h1>${esc(x.name)}</h1><p class="sub">${esc(sub)}</p></div></header>`;
+    const show = shownInPicker(x) && !(state.year === periodOf(x)) ? `<button class="btn ghost" data-act="period" data-y="${esc(periodOf(x))}">Show ${esc(x.name)} across the app</button>` : '';
+    if (!m) {
+      const live = v.live.length && v.status !== 'done' ? `<section class="sec"><h2>In progress</h2><div class="glist">${v.live.map(liveItem).join('')}</div></section>` : '';
+      return head + `<div class="empty"><h2>No results ${v.status === 'done' ? 'in this season' : 'yet'}</h2><p>${v.status === 'soon' ? 'Games finished once it starts will appear here.' : v.status === 'now' ? 'Games appear here once they have a winner.' : 'No games finished while it ran.'}</p></div>` + live + show;
+    }
+    const c = v.champs[0];
+    const hero = c ? `<div class="card padded shero">${crowned(c.name, 'l')}<div><div class="k">${v.status === 'done' ? 'Crowned' : 'Leading so far'}</div><div class="n">${esc(listAnd(v.champs.map(p => p.name)))}</div><div class="meta">${cap(SCORE_WORD)} ${fmt1(c.league)}, ${plural(c.wins, 'win')} from ${plural(c.played, 'game')}</div></div></div>` : '';
+    const mostWins = Math.max(0, ...m.board.map(p => p.wins));
+    const winners = m.board.filter(p => p.wins === mostWins);
+    const fav = [...m.factions].sort((a, b) => b.plays - a.plays)[0];
+    const kv = (label, val, href) => (href ? `<a class="kv" href="${href}"><span>${label}</span><span class="val">${val}</span></a>` : `<div class="kv"><span>${label}</span><span class="val">${val}</span></div>`);
+    const facts = [
+      kv('Games', esc(plural(v.games.length, 'game')) + (v.live.length && v.status !== 'done' ? `, ${v.live.length} in progress` : '')),
+      mostWins ? kv('Most wins', `${esc(listAnd(winners.map(p => p.name)))}, ${plural(mostWins, 'win')}`) : '',
+      fav && fav.plays ? kv('Most picked', `${ftok(fav.info.name, 's')}${esc(fav.info.short)}, ${plural(fav.plays, 'time')}`) : '',
+      m.top ? kv('Highest score', `${esc(m.top.r.player)}, ${esc(m.top.r.score)}`, link('game', m.top.g.key)) : '',
+      m.goty ? kv(v.status === 'done' ? 'Game of the season' : 'Game of the season so far', `Game ${esc(m.goty.g.id)}`, link('game', m.goty.g.key)) : '',
+    ].join('');
+    const table = `<section class="sec"><h2>${v.status === 'done' ? 'Final table' : 'Table so far'}</h2><div class="card"><ol class="rows">${m.ranked.map(standingRow).join('')}</ol></div>${m.tieNotes.length ? `<p class="hint tie-note">${m.tieNotes.map(esc).join(' ')}</p>` : ''}</section>`;
+    const games = `<section class="sec"><h2>Games</h2>${v.live.length && v.status !== 'done' ? `<h3 class="subh">In progress</h3><div class="glist">${v.live.map(liveItem).join('')}</div><h3 class="subh">Finished</h3>` : ''}<div class="glist">${[...v.games].reverse().map(gameItem).join('')}</div></section>`;
+    return head + hero + show + table + `<section class="sec"><h2>The season in brief</h2><div class="card">${facts}</div></section>` + games;
   }
 
   /* ---------- Stats ---------- */
@@ -1723,7 +2067,7 @@
     let grid = '';
     for (let v = 0; v <= top; v += step) grid += `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(240,242,232,${v ? 0.08 : 0.25})"/><text x="${l - 7}" y="${y(v) + 3.5}" text-anchor="end">${v}</text>`;
     let lastX = -99; const ticks = [];
-    const byYear = new Set(m.games.map(g => g.year).filter(Boolean)).size > 1;
+    const byYear = state.year === 'all' && new Set(m.games.map(g => g.year).filter(Boolean)).size > 1;
     let prevTick = null;
     m.games.forEach((g, i) => {
       if (!g.date) return;
@@ -1742,7 +2086,7 @@
 
   function viewStats() {
     const m = M();
-    const head = `<header class="lt">${trail(8)}<div><h1>Stats</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Everything across ${state.year === 'all' ? 'every season' : 'the season'}</p></div></header>`;
+    const head = `<header class="lt">${trail(8)}<div><h1>Stats</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Everything across ${state.year === 'all' ? 'every season' : `the ${periodNoun()}`}</p></div></header>`;
     if (!m || !m.games.length) return head + banner() + emptyState();
     const fSort = sortChoice('factions');
     const byRate = dir => (a, b) => dir * (a.wins / a.plays - b.wins / b.plays) || (b.plays - a.plays) || a.info.name.localeCompare(b.info.name);
@@ -1769,7 +2113,7 @@
       ${tt.points ? `<i style="flex:${tt.points};background:var(--lantern)">${tt.points}</i>` : ''}${tt.dominance ? `<i style="flex:${tt.dominance};background:var(--moss)">${tt.dominance}</i>` : ''}${tt.coalition ? `<i style="flex:${tt.coalition};background:#9FC9D8">${tt.coalition}</i>` : ''}</div>
       <div class="legend"><span><i style="background:var(--lantern)"></i>Points</span><span><i style="background:var(--moss)"></i>Dominance</span><span><i style="background:#9FC9D8"></i>Coalition</span></div>` : '<p class="hint">No wins logged yet.</p>';
     const body = `
-      <section class="sec" style="margin-top:0"><h2>${state.year === 'all' ? 'Wins over time' : 'Wins through the season'}</h2><p class="hint">Running total after each game${me() ? '. Your line is the bold one.' : '.'}</p><div class="card padded" style="padding-bottom:4px">${winsChart()}</div></section>
+      <section class="sec" style="margin-top:0"><h2>${state.year === 'all' ? 'Wins over time' : `Wins through the ${periodNoun()}`}</h2><p class="hint">Running total after each game${me() ? '. Your line is the bold one.' : '.'}</p><div class="card padded" style="padding-bottom:4px">${winsChart()}</div></section>
       <section class="sec" id="s-factions">${sortHead('factions', 'Factions')}<p class="hint">${fHint}</p><div class="card">${frows}${unplayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(unplayed.map(f => f.info.name)))}</div>` : ''}</div></section>
       ${matchupSection()}
       ${lineupSection()}
@@ -1849,9 +2193,11 @@
     const done = m.games.filter(g => g.date);
     if (!done.length) return '';
     const all = state.year === 'all';
+    const crossesYear = spansYears();
     const counts = all
       ? [...new Set(done.map(g => g.date.y))].sort().map(y => ({ label: String(y), short: String(y).slice(2), n: done.filter(g => g.date.y === y).length }))
-      : MONTHS.map((name, i) => ({ label: name, short: name[0], n: done.filter(g => g.date.m === i + 1).length }));
+      : periodMonths().map(({ y, m: mo }) => ({ label: MONTHS[mo - 1] + (crossesYear ? ` ${y}` : ''), short: MONTHS[mo - 1][0], n: done.filter(g => g.date.y === y && g.date.m === mo).length }));
+    const each = all ? (state.realSeasons ? 'year' : 'season') : 'month';
     const top = Math.max(...counts.map(c => c.n));
     const bars = `<div class="months" role="img" aria-label="${esc(counts.map(c => `${c.label} ${c.n}`).join(', '))}">${counts.map(c => `<div class="mcol${c.n === top && top ? ' top' : ''}"><span class="mn">${c.n || ''}</span><i style="height:${top ? Math.max(c.n ? 6 : 0, (100 * c.n) / top) : 0}%"></i><span class="ml">${esc(c.short)}</span></div>`).join('')}</div>`;
     const busiest = counts.filter(c => c.n === top);
@@ -1871,10 +2217,10 @@
     }
     const spanDays = sorted.length > 1 ? (sorted[sorted.length - 1].date.t - sorted[0].date.t) / 864e5 : 0;
     const at = t => { const d = new Date(t); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
-    return `<section class="sec" id="s-activity"><h2>Activity</h2><p class="hint">Games finished ${all ? 'each season' : 'each month'}.</p>
+    return `<section class="sec" id="s-activity"><h2>Activity</h2><p class="hint">Games finished each ${each}.</p>
       <div class="card padded">${bars}</div>
       <div class="card act" style="margin-top:10px">
-        <div class="kv"><span>${all ? 'Busiest season' : 'Busiest month'}</span><span class="val">${esc(listAnd(busiest.map(c => c.label)))}, ${plural(top, 'game')}</span></div>
+        <div class="kv"><span>Busiest ${each}</span><span class="val">${esc(listAnd(busiest.map(c => c.label)))}, ${plural(top, 'game')}</span></div>
         ${most > 1 ? `<div class="kv"><span>Most games on the go at once</span><span class="val">${most}, around ${esc(at(mostAt))}</span></div>` : ''}
         ${sorted.length > 1 ? `<div class="kv"><span>A game finished every</span><span class="val">${fmt1(spanDays / (sorted.length - 1))} days</span></div>` : ''}
         ${gap && gap.d > 0 ? `<div class="kv"><span>Longest wait for a result</span><span class="val">${plural(gap.d, 'day')}, ${esc(fmtDate(gap.from.date))} to ${esc(fmtDate(gap.to.date))}</span></div>` : ''}
@@ -1908,10 +2254,12 @@
     return `<div class="sechead"><h2>${title}</h2><select class="chip sort" data-sort="${list}" aria-label="${verb} ${title.toLowerCase()}">${SORTS[list].map(([k, label]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${label}</option>`).join('')}</select></div>`;
   }
 
-  // A season counts as done once it's over, or in its December.
-  function seasonDone(yr) {
-    const now = new Date();
-    return yr !== 'all' && (now.getFullYear() > yr || (now.getFullYear() === yr && now.getMonth() === 11));
+  // A season or year counts as done once it's over, or in its last month.
+  function seasonDone(v) {
+    if (v === 'all') return false;
+    const t = todayDate();
+    if (isSeasonId(v)) { const x = seasonById(v); return !!x && (t.t > x.end.t || (t.y === x.end.y && t.m === x.end.m)); }
+    return t.y > v || (t.y === v && t.m === 12);
   }
 
   /* ---------- Recap ---------- */
@@ -1921,19 +2269,20 @@
     const now = new Date();
     const yr = state.year;
     const done = seasonDone(yr);
-    const title = yr === 'all' ? 'All time' : `${yr} ${done ? 'in review' : 'so far'}`;
+    const title = yr === 'all' ? 'All time' : `${periodLabel(yr)} ${done ? 'in review' : 'so far'}`;
+    const noun = periodKind(yr) === 'season' ? 'season' : 'year';
     const slides = [];
     const fUsed = m.factions.filter(f => f.plays && !f.info.unknown).length, mUsed = m.maps.filter(x => x.games && MAPS.includes(x.name)).length;
-    const byPeriod = new Map();
-    if (yr === 'all') m.months.forEach((c, k) => byPeriod.set(k.slice(0, 4), (byPeriod.get(k.slice(0, 4)) || 0) + c));
-    else MON.forEach((label, i) => byPeriod.set(label, m.months.get(`${yr}-${pad(i + 1)}`) || 0));
-    const most = Math.max(1, ...byPeriod.values());
-    const bars = `<div class="s-bars" aria-hidden="true">${[...byPeriod].map(([label, c]) => `<span><i style="height:${c ? Math.max(8, Math.round((c / most) * 100)) : 4}%" class="${c ? '' : 'none'}"></i><small>${esc(yr === 'all' ? label : label.charAt(0))}</small></span>`).join('')}</div>`;
+    let byPeriod = [];
+    if (yr === 'all') { const per = new Map(); m.months.forEach((c, k) => per.set(k.slice(0, 4), (per.get(k.slice(0, 4)) || 0) + c)); byPeriod = [...per]; }
+    else byPeriod = periodMonths(yr).map(({ y, m: mo }) => [MON[mo - 1], m.months.get(`${y}-${pad(mo)}`) || 0]);
+    const most = Math.max(1, ...byPeriod.map(x => x[1]));
+    const bars = `<div class="s-bars" aria-hidden="true">${byPeriod.map(([label, c]) => `<span><i style="height:${c ? Math.max(8, Math.round((c / most) * 100)) : 4}%" class="${c ? '' : 'none'}"></i><small>${esc(yr === 'all' ? label : label.charAt(0))}</small></span>`).join('')}</div>`;
     const picked = new Set(m.factions.filter(f => f.plays).map(f => f.info.name));
     const toks = `<div class="s-toks" aria-hidden="true">${FACTIONS.map(f => `<span class="${picked.has(f.name) ? '' : 'off'}">${ftok(f.name, 's')}</span>`).join('')}</div>`;
     slides.push({ title, art: bars + toks, big: String(n), label: n === 1 ? 'game of Root' : 'games of Root', lines: [m.months.size ? `Played across ${plural(m.months.size, 'month')}` : '', `${fUsed} of 13 factions picked`, `${mUsed} of ${MAPS.length} maps used`].filter(Boolean) });
 
-    const playerSlide = p => ({ title: p.name === mine ? 'Your year' : `${p.name}'s year`, player: p.name, accent: colour(p.name), big: String(p.wins), label: `${p.wins === 1 ? 'win' : 'wins'} from ${plural(p.played, 'game')}`,
+    const playerSlide = p => ({ title: p.name === mine ? `Your ${noun}` : `${p.name}'s ${noun}`, player: p.name, accent: colour(p.name), big: String(p.wins), label: `${p.wins === 1 ? 'win' : 'wins'} from ${plural(p.played, 'game')}`,
       lines: [p.rank ? `${ordinal(p.rank)} in the standings, ${SCORE_WORD} ${fmt1(p.league)}` : 'Not ranked yet', `${pct(p.wins, p.played)}% of games won`, p.favourite ? `Favourite faction: ${p.favourite.faction}` : 'No favourite faction yet', `Best run: ${plural(p.bestStreak, 'win')} in a row`, `${p.badgeCount} of ${BADGES.length} badges`] });
     if (mine) slides.push(playerSlide(m.players.get(mine)));
 
@@ -1959,7 +2308,7 @@
     if (m.goty) {
       const x = m.goty, w = x.winner;
       const others = x.g.rows.filter(r => r !== w && r.score != null && !r.hidden);
-      slides.push({ title: yr === 'all' ? 'Game of all time' : done ? 'Game of the year' : 'Game of the year so far', big: `Game ${x.g.id}`, word: true, player: w.player, accent: colour(w.player),
+      slides.push({ title: `${gotyName(yr)}${yr === 'all' || done ? '' : ' so far'}`, big: `Game ${x.g.id}`, word: true, player: w.player, accent: colour(w.player),
         label: x.v ? `won by ${plural(x.v, 'point')}` : 'won on the same score',
         lines: [`${w.player} beat ${x.runner.player}, ${w.score} to ${x.runner.score}`, `${w.player} as ${facShort(w)}${x.g.map ? ` on ${x.g.map}` : ''}`,
           others.length >= 2 && others.length === x.g.rows.length - 1 ? `All ${x.g.rows.length} players within ${plural(x.spread, 'point')}` : '', x.g.days ? `Took ${took(x.g)}, finished ${fmtDate(x.g.date)}` : fmtDate(x.g.date)] });
@@ -1975,7 +2324,7 @@
     }
 
     const busy = [...m.months.entries()].sort((a, b) => b[1] - a[1])[0];
-    if (busy) { const [by, bm] = busy[0].split('-').map(Number); slides.push({ title: 'Busiest month', big: MONTHS[bm - 1], word: true, label: `${plural(busy[1], 'game')}${state.year === 'all' ? ` in ${by}` : ''}`, lines: [] }); }
+    if (busy) { const [by, bm] = busy[0].split('-').map(Number); slides.push({ title: 'Busiest month', big: MONTHS[bm - 1], word: true, label: `${plural(busy[1], 'game')}${state.year === 'all' || spansYears() ? ` in ${by}` : ''}`, lines: [] }); }
 
     m.board.filter(p => p.name !== mine).forEach(p => slides.push(playerSlide(p)));
     slides.forEach(s => { s.lines = (s.lines || []).filter(Boolean); });
@@ -1984,7 +2333,7 @@
 
   function viewRecap() {
     const m = M();
-    const head = `<header class="lt">${trail(9)}<div><h1>Recap</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Swipe through ${state.year === 'all' ? 'every season' : 'the season'}</p></div></header>`;
+    const head = `<header class="lt">${trail(9)}<div><h1>Recap</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Swipe through ${state.year === 'all' ? 'every season' : `the ${periodNoun()}`}</p><p class="sub"><a class="slink" href="#/seasons">${ICON.crown}${state.realSeasons ? 'All seasons' : 'Every season'}</a></p></div></header>`;
     if (!m || !m.games.length) return head + banner() + emptyState();
     const slides = recapSlides();
     state.slides = slides;
@@ -2006,8 +2355,8 @@
       if (!months.length || months[months.length - 1].key !== key) months.push({ key, d: x.g.date, items: [] });
       months[months.length - 1].items.push(x);
     });
-    const label = d => (d ? `${MONTHS[d.m - 1]}${state.year === 'all' ? ` ${d.y}` : ''}` : 'Undated');
-    return `<section class="sec"><h2>${state.year === 'all' ? 'Timeline' : 'Season timeline'}</h2><p class="hint">The moments that made ${state.year === 'all' ? 'every season' : 'the season'}, in order. Tap one to see the game.</p>
+    const label = d => (d ? `${MONTHS[d.m - 1]}${state.year === 'all' || spansYears() ? ` ${d.y}` : ''}` : 'Undated');
+    return `<section class="sec"><h2>${state.year === 'all' ? 'Timeline' : `${cap(periodNoun())} timeline`}</h2><p class="hint">The moments that made ${state.year === 'all' ? 'every season' : `the ${periodNoun()}`}, in order. Tap one to see the game.</p>
       <div class="timeline">${months.map(mo => `<h3 class="tl-month">${esc(label(mo.d))}</h3><ol class="tl">${mo.items.map(x => `<li><a href="${link('game', x.g.key)}"><span class="ic">${ICON[x.icon] || ICON.first}</span><span><span class="tl-text">${x.html}</span><span class="tl-meta">${x.extra ? `${esc(x.extra)}. ` : ''}Game ${esc(x.g.id)}, ${esc(fmtDate(x.g.date))}</span></span></a></li>`).join('')}</ol>`).join('')}</div></section>`;
   }
 
@@ -2130,7 +2479,7 @@
       title: `Game ${g.id}`,
       subtitle: `${dateRange(g)}${g.map ? `${g.days > 0 ? ',' : ''} on ${g.map}` : ''}`,
       rows: vis(g).map(r => ({ name: r.player, letter: r.player.charAt(0).toUpperCase(), colour: colour(r.player), detail: facName(r), right: r.score != null ? String(r.score) : r.win ? `${WIN_LABEL[r.winType]} win` : '–', sub: r.win && r.score != null ? `${WIN_LABEL[r.winType]} win` : '', highlight: r.win })),
-      foot: g.notes.join(' ').slice(0, 90) || (g.year ? `Root, ${g.year} season` : 'Root'),
+      foot: g.notes.join(' ').slice(0, 90) || (state.realSeasons ? `Root, ${g.season ? g.season.name : g.year}` : g.year ? `Root, ${g.year} season` : 'Root'),
     };
   }
 
@@ -2193,7 +2542,7 @@
 
   function render() {
     const { route, arg, args } = parseHash();
-    const tab = { home: 'home', players: 'players', player: 'players', compare: 'players', games: 'games', game: 'games', stats: 'stats', faction: 'stats', recap: 'recap' }[route] || 'home';
+    const tab = { home: 'home', players: 'players', player: 'players', compare: 'players', games: 'games', game: 'games', stats: 'stats', faction: 'stats', recap: 'recap', seasons: 'recap', season: 'recap' }[route] || 'home';
     let html;
     if (route === 'players') html = viewPlayer(null);
     else if (route === 'player') html = viewPlayer(arg);
@@ -2204,6 +2553,8 @@
     else if (route === 'recap') html = viewRecap();
     else if (route === 'points') html = viewPoints();
     else if (route === 'faction') html = viewFaction(arg);
+    else if (route === 'seasons') html = viewSeasons();
+    else if (route === 'season') html = viewSeason(arg);
     else html = viewHome();
     view.innerHTML = html;
     if (state.enter) { const el = document.getElementById('swipe'); if (el) el.classList.add(state.enter); state.enter = null; }
@@ -2339,13 +2690,15 @@
     }
     else if (act === 'set-me') setMe(el.dataset.name);
     else if (act === 'skip-me') { store.set(STORE.asked, '1'); render(); }
-    else if (act === 'year') { state.year = Number(el.dataset.y); applyYear(); render(); window.scrollTo(0, 0); }
+    else if (act === 'year') { state.year = readPeriod(el.dataset.y); applyYear(); render(); window.scrollTo(0, 0); }
+    else if (act === 'period') { state.year = readPeriod(el.dataset.y); applyYear(); state.scroll['#/home'] = 0; location.hash = '#/home'; }
     else if (act === 'share-game') {
       const g = state.all.find(x => x.key === el.dataset.id);
       if (g) share(paintCard(gameSpec(g)), `game-${g.id}.png`, `Game ${g.id}`);
     } else if (act === 'share-slide') {
       const s = state.slides && state.slides[+el.dataset.i];
-      if (s) share(paintCard({ title: s.title === 'Your year' ? `${s.player}'s year` : s.title, subtitle: state.year === 'all' ? 'Root, all time' : `Root, ${state.year} season`, big: s.big, word: s.word, label: s.label, lines: s.lines, accent: s.accent }), 'recap.png', s.title);
+      const subtitle = state.year === 'all' ? 'Root, all time' : periodKind() === 'season' ? `Root, ${periodLabel()}` : state.realSeasons ? `Root, ${state.year}` : `Root, ${state.year} season`;
+      if (s) share(paintCard({ title: s.player && s.title.startsWith('Your ') ? `${s.player}'s ${s.title.slice(5)}` : s.title, subtitle, big: s.big, word: s.word, label: s.label, lines: s.lines, accent: s.accent }), 'recap.png', s.title);
     }
   });
 
@@ -2375,7 +2728,7 @@
       return;
     }
     if (e.target.matches('[data-year]')) {
-      state.year = e.target.value === 'all' ? 'all' : Number(e.target.value);
+      state.year = readPeriod(e.target.value);
       applyYear(); render(); window.scrollTo(0, 0);
       return;
     }
@@ -2400,5 +2753,5 @@
   load();
 
   // Exposed for testing only.
-  window.__ledger = { parseCSV, parseDate, buildGames, analyse, allTimeBadges, gameSpec, paintCard };
+  window.__ledger = { parseCSV, parseDate, buildGames, analyse, allTimeBadges, gameSpec, paintCard, buildSeasons, placeInSeasons, readLength, seasons: () => state.seasons, summaries: () => seasonSummaries(), period: () => state.year, games: () => state.all };
 })();
