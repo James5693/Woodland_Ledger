@@ -5,7 +5,8 @@
   /* ---------- Settings ---------- */
   const CFG = Object.assign({ csvUrl: '', seasonsUrl: '', season: 2027, players: {}, usDates: false, placePoints: [40, 30, 20, 10], startingGames: 10, hiddenPlayers: ['Hidden'] }, window.LEDGER_CONFIG || {});
   const CSV_URL = String(CFG.csvUrl || '').trim();
-  const DEMO = !CSV_URL;
+  // Sample games show while there's no sheet link, or while useSheet is set to false.
+  const DEMO = !CSV_URL || CFG.useSheet === false;
   const SEASONS_URL = String(CFG.seasonsUrl || '').trim();
   const OPEN_ON = /^\d{4}$/.test(String(CFG.defaultSeason ?? '')) ? Number(CFG.defaultSeason) : (CFG.defaultSeason === 'all' ? 'all' : 'auto');
   const PAPER = CFG.paperCards === true;
@@ -57,6 +58,9 @@
   // group sorts them on player pages (the shame group is for losing and is never suggested as the next badge);
   // allTime ones count every season, not just the one on screen.
   const BADGES = [
+    { id: 'crowned', group: 'crown', name: 'Crowned', desc: 'Finish top of the table when a season ends (all-time)', allTime: true },
+    { id: 'backtoback', group: 'crown', name: 'Back to back', desc: 'Win the crown two seasons running (all-time)', allTime: true },
+    { id: 'dynasty', group: 'crown', name: 'Dynasty', desc: 'Win three crowns (all-time)', allTime: true },
     { id: 'first', group: 'win', name: 'First win', desc: 'Win a game' },
     { id: 'dominance', group: 'win', name: 'Dominator', desc: 'Win with a dominance card' },
     { id: 'coalition', group: 'win', name: 'Better together', desc: 'Win as part of a coalition' },
@@ -103,13 +107,13 @@
     { id: 'bogey', group: 'shame', name: 'Bogey player', desc: 'Finish behind the same player five games in a row' },
     { id: 'kingmaker', group: 'shame', name: "Kingmaker's curse", desc: 'Finish 2nd to the same player three times' },
   ];
-  const BADGE_GROUPS = [['win', 'Winning'], ['faction', 'Factions'], ['map', 'Maps'], ['table', 'The table and rivals'], ['time', 'Playing'], ['shame', 'Tough luck']];
+  const BADGE_GROUPS = [['crown', 'Crowns'], ['win', 'Winning'], ['faction', 'Factions'], ['map', 'Maps'], ['table', 'The table and rivals'], ['time', 'Playing'], ['shame', 'Tough luck']];
   // These can be earned more than once; the badge shows how many times.
-  const REPEATABLE = new Set(['founder', 'dominance', 'coalition', 'hattrick', 'specialist', 'regular', 'photo', 'steamroller', 'overkill', 'comeback',
+  const REPEATABLE = new Set(['crowned', 'backtoback', 'founder', 'dominance', 'coalition', 'hattrick', 'specialist', 'regular', 'photo', 'steamroller', 'overkill', 'comeback',
     'drought', 'unstoppable', 'firstblood', 'closer', 'freshface', 'comfort', 'collector', 'underdog', 'hometurf', 'climber', 'steady', 'giantslayer',
     'payback', 'blitz', 'everpresent', 'nevermissed', 'fullhouse', 'spoon', 'bridesmaid', 'soclose', 'believing', 'bogey', 'kingmaker']);
   // Badges big enough to make the season timeline.
-  const TIMELINE_BADGES = new Set(['hattrick', 'unstoppable', 'photo', 'triple', 'collector', 'wanderer', 'master', 'centurion', 'spoon', 'believing']);
+  const TIMELINE_BADGES = new Set(['crowned', 'backtoback', 'dynasty', 'hattrick', 'unstoppable', 'photo', 'triple', 'collector', 'wanderer', 'master', 'centurion', 'spoon', 'believing']);
   const isShame = id => (BADGES.find(b => b.id === id) || {}).group === 'shame';
   const PROUD = BADGES.filter(b => b.group !== 'shame');
 
@@ -156,6 +160,9 @@
     basics: svg('<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 12h16M12 4v16"/>'),
     collector: svg('<path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/>'),
     underdog: svg('<path d="M4 20h16"/><path d="M5 16l4-4 3 3 6-7"/><path d="M14 8h4v4"/>'),
+    crowned: svg('<path d="M4 17L3 7l5 4 4-7 4 7 5-4-1 10z"/><path d="M4 20.5h16"/>'),
+    backtoback: svg('<path d="M3 11l-.6-6.5 3.4 2.6L8.5 2l2.7 5.1 3.4-2.6L14 11z"/><path d="M9.5 21l-.6-6.5 3.4 2.6L15 12l2.7 5.1 3.4-2.6-.6 6.5z"/>'),
+    dynasty: svg('<path d="M5 13L4 5l4.5 3.5L12 3l3.5 5.5L20 5l-1 8z"/><path d="M5 16.5h14M6.5 20.5h11"/>'),
     master: svg('<path d="M12 3l6 8h-3l4 5H5l4-5H6z"/><path d="M12 16v5"/>'),
     hometurf: svg('<path d="M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
     wanderer: svg('<path d="M4 19c4-1 4-5 8-6s4-5 8-6"/><circle cx="4" cy="19" r="1.4"/><circle cx="20" cy="7" r="1.4"/>'),
@@ -628,10 +635,17 @@
     { id: 'run', name: 'Longest winning run', none: 'No back-to-back wins yet', value: x => `${x.v} wins in a row` },
     { id: 'month', name: 'Best month', none: 'No wins yet', value: x => plural(x.v, 'win') },
     { id: 'close', name: 'Closest call', none: 'No scored losses yet', value: x => `${plural(x.v, 'point')} without winning` },
+    { id: 'reign', name: 'Longest time on top', none: 'No time on top yet', value: x => (x.v ? `${plural(x.v, 'day')} top of the table` : 'Top for less than a day') },
   ];
   const recordDetail = (id, x) => {
     if (id === 'month') { const [y, m] = x.key.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; }
     if (id === 'run') return `${fmtDate(x.from.date)} to ${fmtDate(x.g.date)}, ending with game ${x.g.id}`;
+    if (id === 'reign') {
+      const now = todayDate(), ongoing = x.open && x.to.t >= now.t;
+      const yrs = x.from.y !== (ongoing ? now.y : x.to.y);
+      const from = fmtDate(x.from) + (yrs ? ` ${x.from.y}` : '');
+      return `${ongoing ? `Since ${from}` : `${from} to ${fmtDate(x.to)}${yrs ? ` ${x.to.y}` : ''}`}, going top after game ${x.g.id}`;
+    }
     return `Game ${x.g.id}, ${fmtDate(x.g.date)}${x.faction ? `, as ${x.vb || factionInfo(x.faction).short}` : ''}`;
   };
 
@@ -653,7 +667,8 @@
     return out;
   }
 
-  function analyse(games, allTime) {
+  // endAt: where the view ends (today, or a finished season or year's last day), for a lead still running then.
+  function analyse(games, allTime, endAt) {
     games.forEach((g, i) => { g.seq = i + 1; });
     const players = new Map();
     const P = name => {
@@ -704,6 +719,11 @@
         i = j + 1;
       }
       return { ranks, size: list.length, worst: list.length ? Math.max(...ranks.values()) : 0 };
+    };
+    const endReign = (p, to, open) => {
+      const r = p.reignFrom; p.reignFrom = null;
+      const v = Math.round((to.t - r.day.t) / DAY);
+      if (!p.rec.reign || v > p.rec.reign.v) p.rec.reign = { v, g: r.g, from: r.day, to, open };
     };
     const fRun = new Map();   // faction picks and wins so far, for Underdog
     const today = new Date();
@@ -857,6 +877,14 @@
       }
       leaders = top.join('|');
       if (g.seq >= 5) after.ranks.forEach((rk, n) => { if (rk === 1) earn(P(n), 'toptable', g); });
+      // Time on top of the table, from the 5th game on: from the day of the game that put them there to the day of
+      // the one that didn't.
+      const day = gameDay(g);
+      if (g.seq >= 5 && day) players.forEach(p => {
+        const top = after.ranks.get(p.name) === 1;
+        if (top && !p.reignFrom) p.reignFrom = { day, g };
+        else if (!top && p.reignFrom) endReign(p, day, false);
+      });
       for (const r of g.rows) {
         if (r.hidden) continue;
         const p = P(r.player);
@@ -865,6 +893,11 @@
         if (r.win && was && before.size >= 3 && was === before.worst && before.worst > 1) earn(p, 'giantslayer', g);
       }
     }
+
+    // A lead still running counts up to the end of the view: today, or the last day of a finished season or year.
+    const lastDay = games.reduce((d, g) => { const x = gameDay(g); return x && (!d || x.t > d.t) ? x : d; }, null);
+    const closeAt = endAt && lastDay && endAt.t > lastDay.t ? endAt : lastDay;
+    players.forEach(p => { if (p.reignFrom) endReign(p, closeAt || p.reignFrom.day, true); });
 
     // Ever present: played every game finished in a month with at least 4, once that month is over.
     const monthKey = g => (g.date ? `${g.date.y}-${pad(g.date.m)}` : null);
@@ -889,7 +922,7 @@
       players.forEach(p => { if (list.every(g => g.rows.some(r => r.player === p.name))) earn(p, 'nevermissed', list[list.length - 1]); });
     });
     // All-time badges, worked out across every season.
-    players.forEach(p => { const e = allTime && allTime.get(p.name); if (e) Object.entries(e).forEach(([id, game]) => earn(p, id, game)); });
+    players.forEach(p => { const e = allTime && allTime.get(p.name); if (e) Object.entries(e).forEach(([id, game]) => [].concat(game).forEach(x => earn(p, id, x))); });
 
     const argmax = (map, tie) => [...map.entries()].sort((x, y) => (y[1] - x[1]) || (tie ? tie(y[0]) - tie(x[0]) : 0))[0];
     for (const p of players.values()) {
@@ -1066,10 +1099,38 @@
     return state.years.includes(now) ? now : (state.years[0] ?? now);
   }
 
+  // Where a view ends for anything still running: today, or the last day of a finished season or year.
+  function periodEnd(v = state.year) {
+    const t = todayDate();
+    if (v === 'all') return t;
+    const end = isSeasonId(v) ? (seasonById(v) || {}).end : makeDate(v, 12, 31);
+    return end && end.t < t.t ? end : t;
+  }
+
+  // Crown badges, from every finished season: Crowned for each crown, Back to back for two running (a season with
+  // no games doesn't break a run), and Dynasty at the third. Each is earned on the season's last game.
+  function addCrownBadges(map) {
+    const count = new Map();
+    let prev = [];
+    seasonSummaries().filter(v => v.status === 'done' && v.games.length).forEach(v => {
+      const last = v.games[v.games.length - 1], names = v.champs.map(p => p.name);
+      names.forEach(n => {
+        if (!map.has(n)) map.set(n, {});
+        const e = map.get(n);
+        (e.crowned = e.crowned || []).push(last);
+        if (prev.includes(n)) (e.backtoback = e.backtoback || []).push(last);
+        count.set(n, (count.get(n) || 0) + 1);
+        if (count.get(n) === 3) e.dynasty = last;
+      });
+      prev = names;
+    });
+    return map;
+  }
+
   function applyYear() {
     const games = state.all.filter(g => inPeriod(g));
     state.live = games.filter(g => g.live);
-    state.model = analyse(games.filter(g => !g.live), allTimeBadges(state.all.filter(g => !g.live)));
+    state.model = analyse(games.filter(g => !g.live), addCrownBadges(allTimeBadges(state.all.filter(g => !g.live))), periodEnd());
     state.filters = { player: '', faction: '', map: '' };
   }
 
@@ -1220,7 +1281,9 @@
   }
 
   function banner() {
-    if (state.source === 'demo') return '<p class="banner">These are sample games. Add your Google Sheet link to <b>config.js</b> to show your own.</p>';
+    if (state.source === 'demo') return CSV_URL
+      ? '<p class="banner">These are sample games. Set <b>useSheet</b> to true in <b>config.js</b> to show your own.</p>'
+      : '<p class="banner">These are sample games. Add your Google Sheet link to <b>config.js</b> to show your own.</p>';
     if (state.error === 'not-csv') return '<p class="banner err">The sheet link isn\'t sending game data. In Google Sheets, use File, Share, Publish to web, choose the Games sheet and CSV, then paste that link into config.js.</p>';
     if (state.error === 'format') return '<p class="banner err">The sheet\'s first row needs at least the headings Game and Player, alongside Started, Finished, Faction, Result, Score, Map and Notes.</p>';
     if (state.error === 'offline' && state.model) return `<p class="banner">Couldn't reach the sheet, so these are the results from ${esc(updatedText().replace('Updated ', '').replace(/^just now$/, 'a moment ago'))}.</p>` + seasonBanner();
@@ -1936,7 +1999,7 @@
     const list = state.seasons.map(x => {
       const games = state.all.filter(g => !g.live && g.sk === x.id);
       const live = state.all.filter(g => g.live && g.sk === x.id);
-      const m = games.length ? analyse(games, null) : null;
+      const m = games.length ? analyse(games, null, x.end.t < t ? x.end : todayDate()) : null;
       const status = x.end.t < t ? 'done' : x.start.t > t ? 'soon' : 'now';
       return { s: x, games, live, m, status, champs: m ? m.ranked.filter(p => p.rank === 1) : [] };
     });
@@ -2757,5 +2820,5 @@
   load();
 
   // Exposed for testing only.
-  window.__ledger = { parseCSV, parseDate, buildGames, analyse, allTimeBadges, gameSpec, paintCard, buildSeasons, placeInSeasons, readLength, seasons: () => state.seasons, summaries: () => seasonSummaries(), period: () => state.year, games: () => state.all };
+  window.__ledger = { parseCSV, parseDate, buildGames, analyse, allTimeBadges, gameSpec, paintCard, buildSeasons, placeInSeasons, readLength, seasons: () => state.seasons, summaries: () => seasonSummaries(), period: () => state.year, games: () => state.all, model: () => state.model };
 })();

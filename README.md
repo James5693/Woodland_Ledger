@@ -30,6 +30,8 @@ csvUrl: "https://docs.google.com/spreadsheets/d/e/....../pub?gid=0&single=true&o
 
 You can also change each player's colour there, and which season the app opens on.
 
+**Sample games or yours:** `useSheet` at the top of `config.js` switches between them without losing your links. `false` shows the sample games and seasons; `true` shows your sheet.
+
 ### 3b. Publish the Seasons tab (optional)
 
 Do this to choose your own season length. Without it, each calendar year is a season.
@@ -192,6 +194,8 @@ On a player page, swipe left or right (or use the arrow keys on a computer) to m
 
 Each player page lists personal records, and the Stats tab shows who holds each one across the group. They follow the season picker.
 
+**Longest time on top** is the most days in a row someone spent top of the table (shared top counts), from the 5th game of the season on. It runs from the day of the game that put them there to the day of the game that knocked them off. A lead that's still going counts up to today, or to the season's last day once it's over.
+
 On the Stats tab, the Factions list can be sorted by most played, win rate (high to low or low to high) or type, which groups militant and insurgent factions with each group's overall win rate. Maps can be sorted by most played, least played or A to Z. Each phone remembers its choice. Which factions count as militant is set in the faction list at the top of `app.js`.
 
 The Stats tab also has:
@@ -235,10 +239,13 @@ A tie stays with whoever set the record first.
 
 ## Badges
 
-Badges are earned within the season on screen, except the two marked all-time. Badges marked "Yes" can be earned again: they show ×2, ×3 and so on. Streak badges count each fresh run, so six wins in a row is two hat-tricks. On a player page, tap an earned badge to see how it's earned.
+Badges are earned within the season on screen, except those marked all-time. Badges marked "Yes" can be earned again: they show ×2, ×3 and so on. Streak badges count each fresh run, so six wins in a row is two hat-tricks. On a player page, tap an earned badge to see how it's earned.
 
 | Badge | How to earn it | Again? |
 |---|---|---|
+| Crowned | Finish top of the table when a season ends (all-time) | Yes |
+| Back to back | Win the crown two seasons running; a season with no games doesn't break the run (all-time) | Yes |
+| Dynasty | Win three crowns (all-time) | |
 | **Winning** | | |
 | First win | Win a game | |
 | Dominator | Win with a dominance card | Yes |
