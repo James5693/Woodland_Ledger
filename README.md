@@ -66,15 +66,16 @@ The first time it opens, each person picks their name under "Whose phone is this
 
 Add one row per player to the **Games** tab (the Google Sheets app on your phone works well):
 
-| Game | Started | Finished | Player | Faction | Result | Score | Map | Notes |
-|---|---|---|---|---|---|---|---|---|
-| 12 | 2027-03-01 | 2027-03-09 | Wheeler | Eyrie Dynasties | Won (points) | 30 | Winter | |
-| 12 | | | Bouncer | Marquise de Cat | | 24 | | |
-| 12 | | | James | Vagabond (Tinker) | | 19 | | |
-| 12 | | | Kev | Lizard Cult | | 17 | | |
+| Game | Started | Finished | Player | Faction | Result | Score | Map | Deck | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| 12 | 2027-03-01 | 2027-03-09 | Wheeler | Eyrie Dynasties | Won (points) | 30 | Winter | Standard | |
+| 12 | | | Bouncer | Marquise de Cat | | 24 | | | |
+| 12 | | | James | Vagabond (Tinker) | | 19 | | | |
+| 12 | | | Kev | Lizard Cult | | 17 | | | |
 
 - Everyone in the same game shares a game number.
-- The start and finish dates and the map only need to go on the first row of the game.
+- The start and finish dates, the map and the deck only need to go on the first row of the game.
+- **Deck** is the card deck: Standard or Exiles and Partisans ("E&P" works too). It lets the Game setup page keep the decks even. Already using the sheet? Insert a column headed **Deck** anywhere on the Games tab; the app finds columns by their heading.
 - Only winners get a result. In a coalition, both players get **Won (coalition)**. The one exception is a Hidden player (see below), whose result is their place, like `3rd`.
 - Put in the winner's score for a points win, and both scores for a coalition. Game pages, the games list and shared images show the winning score with how it was won under it. Leave the score blank for a dominance winner.
 - Names don't need matching capitals: "james" and "James" are the same player, shown as spelt in `config.js` (or as first typed).
@@ -85,6 +86,16 @@ Add one row per player to the **Games** tab (the Google Sheets app on your phone
 - A game's rows should sit together. Its dates and map can go on any of its rows, though the first row is tidiest.
 - Results can be Won, W, Won (dominance), Dominance, Won (coalition) or Coalition. The template's dropdowns warn about anything not on their lists but let you keep it.
 - Don't rename the Games tab or change its first row.
+
+### Game setup
+
+**Game setup** (next to **How scoring works**, under the table on Home, and at the top of the Games tab) has the rules every game follows and picks the map and card deck for the next game:
+
+- **Rules**: advanced setup, two landmarks, no hirelings excluded, no factions excluded, and the map and deck the app picks.
+- **Next game**: the map (Autumn, Winter, Lake or Mountain) and deck (Standard or Exiles and Partisans) used least in the season going on now, counting games still being played, so they even out over the season. A tie goes to the deck used least with that map, then whichever was used longest ago.
+- **So far this season**: how many games each map and deck has had.
+
+Everyone's phone shows the same suggestion. Log the map and deck when a game starts and the next suggestion moves on. The rules, maps and decks are set in `config.js` (`setupRules`, `setupMaps`, `setupDecks`), so you can change them.
 
 ### Games in progress
 
@@ -124,6 +135,16 @@ Whoever is top of the table when a season ends wins its crown. Players level on 
 - **Past seasons**: each one's winner, 2nd and 3rd, dates and number of games. Tap one for its page, with the final table, a few facts (most wins, most picked faction, highest score, game of the season) and every game. **Show this season across the app** switches the picker to it.
 
 Crowns also show on each player's page.
+
+### Titles
+
+Once a season has finished, a few names carry a title in the table and on their player page:
+
+- **Defending champion**: whoever won the last season's crown.
+- **Spoon holder**: whoever finished bottom of the last season, until the next season ends and someone takes it off them.
+- **Usurper**: whoever knocks the defending champion off the top of the current table, for as long as they stay there.
+
+Titles show in the season or year going on now, and in All time; not when you look back at an old season. To hide them, set `titles` to `false` in `config.js`.
 
 New games reach the app within about five minutes, because Google refreshes published sheets every few minutes. Reopen the app, or tap the refresh button on Home.
 
@@ -246,6 +267,11 @@ Badges are earned within the season on screen, except those marked all-time. Bad
 | Crowned | Finish top of the table when a season ends (all-time) | Yes |
 | Back to back | Win the crown two seasons running; a season with no games doesn't break the run (all-time) | Yes |
 | Dynasty | Win three crowns (all-time) | |
+| Comeback kid | Win the crown after being bottom of the table that season, from its 5th game on (all-time) | Yes |
+| Moral victory | Have the best average score of a season (at least 3 scores) but miss the crown (all-time) | Yes |
+| Party animal | Play the most games in a season, unless everyone played the same (all-time) | Yes |
+| Spooned | Finish bottom of the table when a season ends (all-time) | Yes |
+| Bottled it | Have the season's longest spell top of the table but miss the crown (all-time) | Yes |
 | **Winning** | | |
 | First win | Win a game | |
 | Dominator | Win with a dominance card | Yes |

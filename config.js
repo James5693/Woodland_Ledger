@@ -12,6 +12,22 @@ window.LEDGER_CONFIG = {
   // but choosing the Seasons sheet. Leave it empty and each calendar year is a season.
   seasonsUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vTvAN-N90w6Em0XZpvgLDEsxwDj3gDk1YPOcE9l7DJKLKdTDBndq84wPPaqRmnSDg/pub?gid=1481091162&single=true&output=csv",
 
+  // Titles next to names: last season's Defending champion and Spoon holder (bottom of the
+  // table), and a Usurper who knocks the champion off the top. Set to false to hide them.
+  titles: true,
+
+  // Game setup page: the rules every game follows, and the maps and card decks the app picks
+  // between for the next game. It suggests whichever has been used least this season.
+  setupRules: [
+    "Advanced setup",
+    "Two landmarks",
+    "No hirelings excluded",
+    "No factions excluded",
+    "The map and card deck the app picks below"
+  ],
+  setupMaps: ["Autumn", "Winter", "Lake", "Mountain"],
+  setupDecks: ["Standard", "Exiles and Partisans"],
+
   // Which season the app opens on. "auto" opens on the season going on now (or the
   // latest one with games); without a Seasons tab, on this year. Use a year (2027) or
   // "all" to fix it. Everyone can still switch with the picker at the top of each screen.

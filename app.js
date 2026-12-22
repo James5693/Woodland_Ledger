@@ -10,6 +10,12 @@
   const SEASONS_URL = String(CFG.seasonsUrl || '').trim();
   const OPEN_ON = /^\d{4}$/.test(String(CFG.defaultSeason ?? '')) ? Number(CFG.defaultSeason) : (CFG.defaultSeason === 'all' ? 'all' : 'auto');
   const PAPER = CFG.paperCards === true;
+  const TITLES_ON = CFG.titles !== false;
+  // Game setup: the rules every game follows, and the maps and card decks the app picks between for the next game.
+  const SETUP_RULES = (Array.isArray(CFG.setupRules) ? CFG.setupRules : ['Advanced setup', 'Two landmarks', 'No hirelings excluded', 'No factions excluded', 'The map and card deck the app picks below'])
+    .map(r => String(r || '').trim()).filter(Boolean);
+  const listOr = (v, fallback) => { const l = [...new Set((Array.isArray(v) ? v : []).map(x => String(x || '').trim().replace(/\s+/g, ' ')).filter(Boolean))]; return l.length ? l : fallback; };
+  const SETUP_DECKS = listOr(CFG.setupDecks, ['Standard', 'Exiles and Partisans']);   // Defending champion, Spoon holder and Usurper next to names
   // Someone who plays but doesn't want stats: their row counts for finishing order and points
   // for everyone else, but they never appear anywhere as a player.
   const HIDDEN = new Set((Array.isArray(CFG.hiddenPlayers) ? CFG.hiddenPlayers : [CFG.hiddenPlayers]).map(n => String(n || '').trim().toLowerCase()).filter(Boolean));
@@ -61,6 +67,9 @@
     { id: 'crowned', group: 'crown', name: 'Crowned', desc: 'Finish top of the table when a season ends (all-time)', allTime: true },
     { id: 'backtoback', group: 'crown', name: 'Back to back', desc: 'Win the crown two seasons running (all-time)', allTime: true },
     { id: 'dynasty', group: 'crown', name: 'Dynasty', desc: 'Win three crowns (all-time)', allTime: true },
+    { id: 'comeback_kid', group: 'crown', name: 'Comeback kid', desc: 'Win the crown after being bottom of the table that season (all-time)', allTime: true },
+    { id: 'moral', group: 'crown', name: 'Moral victory', desc: 'Have the best average score of a season but miss the crown (all-time)', allTime: true },
+    { id: 'party', group: 'crown', name: 'Party animal', desc: 'Play the most games in a season (all-time)', allTime: true },
     { id: 'first', group: 'win', name: 'First win', desc: 'Win a game' },
     { id: 'dominance', group: 'win', name: 'Dominator', desc: 'Win with a dominance card' },
     { id: 'coalition', group: 'win', name: 'Better together', desc: 'Win as part of a coalition' },
@@ -101,19 +110,21 @@
     { id: 'centurion', group: 'time', name: 'Centurion', desc: 'Play 100 games (all-time)', allTime: true },
     { id: 'fullhouse', group: 'time', name: 'Full house', desc: 'Play in a five- or six-player game' },
     { id: 'spoon', group: 'shame', name: 'Wooden spoon', desc: 'Finish last three games in a row' },
+    { id: 'spooned', group: 'shame', name: 'Spooned', desc: 'Finish bottom of the table when a season ends (all-time)', allTime: true },
+    { id: 'bottled', group: 'shame', name: 'Bottled it', desc: 'Have the longest spell top of the table in a season but miss the crown (all-time)', allTime: true },
     { id: 'bridesmaid', group: 'shame', name: 'Bridesmaid', desc: 'Finish 2nd three games in a row' },
     { id: 'soclose', group: 'shame', name: 'So close', desc: 'Lose by a single point' },
     { id: 'believing', group: 'shame', name: 'Still believing', desc: 'Play 10 games in a row without a win' },
     { id: 'bogey', group: 'shame', name: 'Bogey player', desc: 'Finish behind the same player five games in a row' },
     { id: 'kingmaker', group: 'shame', name: "Kingmaker's curse", desc: 'Finish 2nd to the same player three times' },
   ];
-  const BADGE_GROUPS = [['crown', 'Crowns'], ['win', 'Winning'], ['faction', 'Factions'], ['map', 'Maps'], ['table', 'The table and rivals'], ['time', 'Playing'], ['shame', 'Tough luck']];
+  const BADGE_GROUPS = [['crown', 'Seasons'], ['win', 'Winning'], ['faction', 'Factions'], ['map', 'Maps'], ['table', 'The table and rivals'], ['time', 'Playing'], ['shame', 'Tough luck']];
   // These can be earned more than once; the badge shows how many times.
-  const REPEATABLE = new Set(['crowned', 'backtoback', 'founder', 'dominance', 'coalition', 'hattrick', 'specialist', 'regular', 'photo', 'steamroller', 'overkill', 'comeback',
+  const REPEATABLE = new Set(['crowned', 'backtoback', 'comeback_kid', 'moral', 'party', 'spooned', 'bottled', 'founder', 'dominance', 'coalition', 'hattrick', 'specialist', 'regular', 'photo', 'steamroller', 'overkill', 'comeback',
     'drought', 'unstoppable', 'firstblood', 'closer', 'freshface', 'comfort', 'collector', 'underdog', 'hometurf', 'climber', 'steady', 'giantslayer',
     'payback', 'blitz', 'everpresent', 'nevermissed', 'fullhouse', 'spoon', 'bridesmaid', 'soclose', 'believing', 'bogey', 'kingmaker']);
   // Badges big enough to make the season timeline.
-  const TIMELINE_BADGES = new Set(['crowned', 'backtoback', 'dynasty', 'hattrick', 'unstoppable', 'photo', 'triple', 'collector', 'wanderer', 'master', 'centurion', 'spoon', 'believing']);
+  const TIMELINE_BADGES = new Set(['crowned', 'backtoback', 'dynasty', 'comeback_kid', 'moral', 'party', 'spooned', 'bottled', 'hattrick', 'unstoppable', 'photo', 'triple', 'collector', 'wanderer', 'master', 'centurion', 'spoon', 'believing']);
   const isShame = id => (BADGES.find(b => b.id === id) || {}).group === 'shame';
   const PROUD = BADGES.filter(b => b.group !== 'shame');
 
@@ -163,6 +174,13 @@
     crowned: svg('<path d="M4 17L3 7l5 4 4-7 4 7 5-4-1 10z"/><path d="M4 20.5h16"/>'),
     backtoback: svg('<path d="M3 11l-.6-6.5 3.4 2.6L8.5 2l2.7 5.1 3.4-2.6L14 11z"/><path d="M9.5 21l-.6-6.5 3.4 2.6L15 12l2.7 5.1 3.4-2.6-.6 6.5z"/>'),
     dynasty: svg('<path d="M5 13L4 5l4.5 3.5L12 3l3.5 5.5L20 5l-1 8z"/><path d="M5 16.5h14M6.5 20.5h11"/>'),
+    comeback_kid: svg('<path d="M4 20c1.5-8 6.5-13 15-14"/><path d="M14.5 3.5L19 6l-2.5 4.5"/>'),
+    moral: svg('<circle cx="12" cy="15" r="5.5"/><path d="M8.5 3l3.5 6.5L15.5 3"/>'),
+    party: svg('<path d="M4 20.5L9 8l7.5 7.5z"/><path d="M14 3.5v2.5M19 5.5l-1.8 1.8M20.5 10H18M12.5 8.5c1-1.5 2.5-2 4-1.5"/>'),
+    spooned: svg('<ellipse cx="12" cy="7.5" rx="3.5" ry="4.5"/><path d="M12 12v9"/><path d="M5 21h14"/>'),
+    bottled: svg('<path d="M10 2.5h4v4l2 3V21H8V9.5l2-3z"/><path d="M8 13.5h8"/>'),
+    cards: svg('<rect x="4" y="7" width="11" height="14" rx="2"/><path d="M9 3.5h8.5a2 2 0 0 1 2 2V17"/>', 2),
+    check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.2),
     master: svg('<path d="M12 3l6 8h-3l4 5H5l4-5H6z"/><path d="M12 16v5"/>'),
     hometurf: svg('<path d="M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
     wanderer: svg('<path d="M4 19c4-1 4-5 8-6s4-5 8-6"/><circle cx="4" cy="19" r="1.4"/><circle cx="20" cy="7" r="1.4"/>'),
@@ -324,6 +342,18 @@
     const mono = n.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
     return { name: n, short: n, mono, color: '#7A8077', unknown: true };
   }
+  const setupMaps = () => [...new Set(listOr(CFG.setupMaps, ['Autumn', 'Winter', 'Lake', 'Mountain']).map(mapName))];
+  // The card deck a game used. "E&P", "exiles" and the like read as Exiles and Partisans; "standard", "base" or
+  // "normal" as Standard; anything else is kept as typed.
+  function readDeck(raw) {
+    const t = String(raw || '').trim().replace(/\s+/g, ' '), lo = t.toLowerCase();
+    if (!t) return '';
+    const exact = SETUP_DECKS.find(d => d.toLowerCase() === lo || `${d.toLowerCase()} deck` === lo);
+    if (exact) return exact;
+    if (/exile|partisan|^e ?(&|and) ?p\b|^ep$/.test(lo)) return SETUP_DECKS.find(d => /exile|partisan/i.test(d)) || 'Exiles and Partisans';
+    if (/standard|base|normal|default|original/.test(lo)) return SETUP_DECKS.find(d => /standard/i.test(d)) || 'Standard';
+    return t;
+  }
   const mapName = s => {
     const t = String(s || '').trim().replace(/\s+/g, ' '), lo = t.toLowerCase();
     const exact = MAPS.find(m => m.toLowerCase() === lo);
@@ -341,7 +371,7 @@
       for (const n of names) { const i = head.findIndex(h => h.startsWith(n)); if (i >= 0) return i; }
       return -1;
     };
-    const ci = { game: col('game'), start: col('started', 'start', 'date'), end: col('finished', 'finish', 'ended', 'end'), player: col('player'), faction: col('faction'), result: col('result'), score: col('score'), map: col('map'), notes: col('notes', 'note') };
+    const ci = { game: col('game'), start: col('started', 'start', 'date'), end: col('finished', 'finish', 'ended', 'end'), player: col('player'), faction: col('faction'), result: col('result'), score: col('score'), map: col('map'), deck: col('deck'), notes: col('notes', 'note') };
     if (ci.game < 0 || ci.player < 0) throw new Error('format');
     const nameKey = new Map();
     const getter = r => k => (ci[k] >= 0 ? String(r[ci[k]] ?? '').trim() : '');
@@ -366,7 +396,7 @@
       const year = own ? own.y : after ? after.y : null;
       const key = `${year ?? 'undated'}-${b.id}`;
       let g = byKey.get(key);
-      if (!g) { g = { id: b.id, key, year, num: parseFloat(b.id), start: null, end: null, after, map: '', notes: [], rows: [], idx: games.length }; byKey.set(key, g); games.push(g); }
+      if (!g) { g = { id: b.id, key, year, num: parseFloat(b.id), start: null, end: null, after, map: '', deck: '', notes: [], rows: [], idx: games.length }; byKey.set(key, g); games.push(g); }
       for (const r of b.rows) {
         const get = getter(r);
         const typed = get('player').replace(/\s+/g, ' ');
@@ -387,6 +417,7 @@
         if (!g.start && start) g.start = start;
         if (!g.end && end) g.end = end;
         if (!g.map && get('map')) g.map = mapName(get('map'));
+        if (!g.deck && get('deck')) g.deck = readDeck(get('deck'));
         const hidden = isHidden(player);
         if (get('notes') && !hidden) g.notes.push(get('notes'));
         if (!hidden && g.rows.some(x => x.player === player)) continue;
@@ -725,6 +756,7 @@
       const v = Math.round((to.t - r.day.t) / DAY);
       if (!p.rec.reign || v > p.rec.reign.v) p.rec.reign = { v, g: r.g, from: r.day, to, open };
     };
+    const tops = [];          // who was top after each game, for the Usurper title
     const fRun = new Map();   // faction picks and wins so far, for Underdog
     const today = new Date();
     for (const [gi, g] of games.entries()) {
@@ -869,6 +901,9 @@
         return { name: r.player, was: before.ranks.get(r.player) || null, now: after.ranks.get(r.player) || null, from: scoreBefore.get(r.player), to: q.scored ? leagueScore(q) : null };
       });
       const top = [...after.ranks].filter(([, rk]) => rk === 1).map(([n]) => n).sort();
+      tops.push({ g, names: top });
+      // Bottom of the table at some point from the 5th game on, for Comeback kid.
+      if (g.seq >= 5 && after.worst > 1) after.ranks.forEach((rk, n) => { if (rk === after.worst) P(n).hitBottom = true; });
       if (top.length && (g.seq === 5 || (g.seq > 5 && top.join('|') !== leaders))) {
         const who = `<b>${esc(listAnd(top))}</b>`;
         moment(g, 'toptable', g.seq === 5
@@ -1033,7 +1068,7 @@
     const inViewTl = new Set(games);
     const tl = timeline.filter(x => inViewTl.has(x.g)).sort((a, b) => a.g.seq - b.g.seq);
     const model = { margins };
-    return { goty: gameOfTheYear(model), timeline: tl, gameNotes, games, players, board, ranked: board.filter(p => p.rank), tieNotes, factions, matchups, margins, winScores, maps, series, winTypeTotals, top, months, recentBadges, records };
+    return { goty: gameOfTheYear(model), tops, timeline: tl, gameNotes, games, players, board, ranked: board.filter(p => p.rank), tieNotes, factions, matchups, margins, winScores, maps, series, winTypeTotals, top, months, recentBadges, records };
   }
 
   /* ---------- State ---------- */
@@ -1107,25 +1142,80 @@
     return end && end.t < t.t ? end : t;
   }
 
-  // Crown badges, from every finished season: Crowned for each crown, Back to back for two running (a season with
-  // no games doesn't break a run), and Dynasty at the third. Each is earned on the season's last game.
+  // Bottom of a season's table: the lowest place, when not everyone shares the top.
+  const bottomOf = m => { const worst = Math.max(0, ...m.ranked.map(p => p.rank)); return m.ranked.length > 1 && worst > 1 ? m.ranked.filter(p => p.rank === worst).map(p => p.name) : []; };
+  // Everyone level on the highest number, unless it's everyone.
+  const mostOf = (list, f) => {
+    const top = Math.max(...list.map(f));
+    const best = list.filter(p => f(p) === top);
+    return list.length > 1 && best.length < list.length && top > 0 ? best.map(p => p.name) : [];
+  };
+  // End-of-season badges, from every finished season and earned on its last game:
+  // Crowned for each crown, Back to back for two running (a season with no games doesn't break a run), Dynasty at the
+  // third; Comeback kid for a crown after being bottom; Moral victory for the best average score without the crown;
+  // Party animal for the most games; Spooned for finishing bottom; Bottled it for the longest spell on top without the crown.
   function addCrownBadges(map) {
     const count = new Map();
     let prev = [];
+    const give = (n, id, g, once) => {
+      if (!map.has(n)) map.set(n, {});
+      const e = map.get(n);
+      if (once) { if (!e[id]) e[id] = g; } else (e[id] = e[id] || []).push(g);
+    };
     seasonSummaries().filter(v => v.status === 'done' && v.games.length).forEach(v => {
-      const last = v.games[v.games.length - 1], names = v.champs.map(p => p.name);
+      const last = v.games[v.games.length - 1], names = v.champs.map(p => p.name), m = v.m;
       names.forEach(n => {
-        if (!map.has(n)) map.set(n, {});
-        const e = map.get(n);
-        (e.crowned = e.crowned || []).push(last);
-        if (prev.includes(n)) (e.backtoback = e.backtoback || []).push(last);
+        give(n, 'crowned', last);
+        if (prev.includes(n)) give(n, 'backtoback', last);
         count.set(n, (count.get(n) || 0) + 1);
-        if (count.get(n) === 3) e.dynasty = last;
+        if (count.get(n) === 3) give(n, 'dynasty', last, true);
+        if (m.players.get(n).hitBottom) give(n, 'comeback_kid', last);
       });
       prev = names;
+      const rated = m.board.filter(p => p.scores.length >= 3);
+      mostOf(rated, p => p.avgScore).filter(n => !names.includes(n)).forEach(n => give(n, 'moral', last));
+      mostOf(m.board, p => p.played).forEach(n => give(n, 'party', last));
+      bottomOf(m).forEach(n => give(n, 'spooned', last));
+      mostOf(m.board, p => (p.rec.reign ? p.rec.reign.v : 0)).filter(n => !names.includes(n)).forEach(n => give(n, 'bottled', last));
     });
     return map;
   }
+
+  // Titles that show next to names: last season's champion and bottom, and anyone who has knocked the champion off
+  // the top of the current table and is still there.
+  function titlesNow() {
+    const out = new Map();
+    if (!TITLES_ON) return out;
+    const add = (n, t) => { if (!out.has(n)) out.set(n, []); if (!out.get(n).includes(t)) out.get(n).push(t); };
+    const list = seasonSummaries();
+    const last = [...list].reverse().find(v => v.status === 'done' && v.champs.length);
+    if (!last) return out;
+    const champs = last.champs.map(p => p.name);
+    champs.forEach(n => add(n, 'champ'));
+    bottomOf(last.m).forEach(n => add(n, 'spoon'));
+    const now = list.find(v => v.status === 'now' && v.m);
+    if (now) {
+      let held = [];
+      now.m.tops.forEach((t, i) => {
+        if (t.g.seq < 5) return;
+        const before = i ? now.m.tops[i - 1].names : [];
+        if (before.some(n => champs.includes(n)) && !t.names.some(n => champs.includes(n))) held = t.names.filter(n => !champs.includes(n));
+        else held = held.filter(n => t.names.includes(n));
+      });
+      held.forEach(n => add(n, 'usurper'));
+    }
+    return out;
+  }
+  // Titles show in views of now: the season or year going on, or all time.
+  function showTitles() {
+    if (!TITLES_ON) return false;
+    if (state.year === 'all') return true;
+    const t = todayDate();
+    if (isSeasonId(state.year)) { const x = seasonById(state.year); return !!x && x.start.t <= t.t && t.t <= x.end.t; }
+    return state.year === t.y;
+  }
+  const TITLE = { champ: ['Defending champion', 'crown'], spoon: ['Spoon holder', 'spooned'], usurper: ['Usurper', 'giantslayer'] };
+  const titlePills = name => (showTitles() ? (titlesNow().get(name) || []).map(id => `<span class="ttl ttl-${id}">${ICON[TITLE[id][1]]}${TITLE[id][0]}</span>`).join('') : '');
 
   function applyYear() {
     const games = state.all.filter(g => inPeriod(g));
@@ -1285,7 +1375,7 @@
       ? '<p class="banner">These are sample games. Set <b>useSheet</b> to true in <b>config.js</b> to show your own.</p>'
       : '<p class="banner">These are sample games. Add your Google Sheet link to <b>config.js</b> to show your own.</p>';
     if (state.error === 'not-csv') return '<p class="banner err">The sheet link isn\'t sending game data. In Google Sheets, use File, Share, Publish to web, choose the Games sheet and CSV, then paste that link into config.js.</p>';
-    if (state.error === 'format') return '<p class="banner err">The sheet\'s first row needs at least the headings Game and Player, alongside Started, Finished, Faction, Result, Score, Map and Notes.</p>';
+    if (state.error === 'format') return '<p class="banner err">The sheet\'s first row needs at least the headings Game and Player, alongside Started, Finished, Faction, Result, Score, Map, Deck and Notes.</p>';
     if (state.error === 'offline' && state.model) return `<p class="banner">Couldn't reach the sheet, so these are the results from ${esc(updatedText().replace('Updated ', '').replace(/^just now$/, 'a moment ago'))}.</p>` + seasonBanner();
     return seasonBanner();
   }
@@ -1393,16 +1483,16 @@
       ${nextBadge ? `<p style="margin:12px 0 0;color:var(--ink2);font-size:14px">Next badge: <b style="color:var(--ink)">${esc(nextBadge.name)}</b>. ${esc(nextBadge.desc)}.</p>` : ''}</a></section>`;
   }
 
-  const standingRow = p => `<li><a class="row" href="${link('player', p.name)}">
+  const standingRow = (p, titled) => `<li><a class="row" href="${link('player', p.name)}">
       <span class="rank">${p.rank || '–'}</span>
-      <span class="who">${tok(p.name)}<span><span class="nm">${esc(p.name)}${p.name === me() ? ' <span class="pill" style="font-size:11px;padding:1px 7px">You</span>' : ''}</span><br><span class="meta">${plural(p.wins, 'win')}, ${fmt1(p.avgPoints)} a game</span><span class="formline">${formDots(p.form)}</span></span></span>
+      <span class="who">${tok(p.name)}<span><span class="nm">${esc(p.name)}${p.name === me() ? ' <span class="pill" style="font-size:11px;padding:1px 7px">You</span>' : ''}${titled === true ? titlePills(p.name) : ''}</span><br><span class="meta">${plural(p.wins, 'win')}, ${fmt1(p.avgPoints)} a game</span><span class="formline">${formDots(p.form)}</span></span></span>
       <span class="num"><b>${fmt1(p.league)}</b><span>${GHOST ? 'score' : 'pts a game'}</span></span></a></li>`;
   function standings() {
     const m = M();
-    const row = standingRow;
+    const row = p => standingRow(p, true);
     const rule = `${PTS.map(fmtPts).join(', ')} points for ${PTS.length === 4 ? '1st to 4th' : `1st to ${ordinal(PTS.length)}`} in each game.${GHOST ? ` The score is your average, with everyone starting on ${plural(GHOST, 'game')} of ${fmtPts(BASE)} points.` : ' Ranked by average points a game.'}`;
     const notes = m.tieNotes.length ? `<p class="hint tie-note">${m.tieNotes.map(esc).join(' ')}</p>` : '';
-    return `<section class="sec"><h2>Standings</h2><p class="hint">${rule} <a href="#/points" style="color:var(--lantern)">How it works</a></p><div class="card"><ol class="rows">${m.ranked.map(row).join('')}</ol></div>${notes}</section>`;
+    return `<section class="sec"><h2>Standings</h2><p class="hint">${rule}</p><p class="hlinks"><a class="slink" href="#/points">How scoring works</a><a class="slink" href="#/setup">${ICON.cards}Game setup</a></p><div class="card"><ol class="rows">${m.ranked.map(row).join('')}</ol></div>${notes}</section>`;
   }
 
   // A short page explaining the table, linked from the standings.
@@ -1419,7 +1509,8 @@
         <p class="formula">(your points + ${fmtPts(GHOST * BASE)}) ÷ (your games + ${GHOST})</p>
         <p style="margin:0 0 10px">So one lucky win only nudges you up and one bad game only nudges you down, and a guest who wins their only game doesn't jump above someone who's played all season. The made-up games matter less with every real one.</p>
         ${ghostExamples()}</div></section>` : ''}
-      <section class="sec"><h2>Points by finishing place</h2><p class="hint">From 1st place down. 1st and last always get the same points, and the places between are spread evenly.</p><div class="card">${table}</div></section>`;
+      <section class="sec"><h2>Points by finishing place</h2><p class="hint">From 1st place down. 1st and last always get the same points, and the places between are spread evenly.</p><div class="card">${table}</div></section>
+      <p class="hlinks" style="margin-top:18px"><a class="slink" href="#/setup">${ICON.cards}Game setup</a></p>`;
   }
 
   // Each player's finish: name (with how they won), faction, then their score with the league points under it.
@@ -1540,7 +1631,7 @@
       return `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${ftok(r.faction)}<span><span class="nm">${esc(facName(r))}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}</span></span></span>${resultLabel(r)}</a></li>`; }).join('');
 
     return head + banner() + picker + swipeHint + `<div id="swipe">
-      <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${cap(rankText(p))}, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>${crownLine(chosen)}
+      <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${cap(rankText(p))}, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>${titlePills(chosen) ? `<p class="ttls">${titlePills(chosen)}</p>` : ''}${crownLine(chosen)}
         ${compareWith ? `<a class="pill cmp-btn" href="#/compare/${encodeURIComponent(chosen)}/${encodeURIComponent(compareWith)}">${ICON.compare}Compare</a>` : ''}</div></div>
       <div class="tiles">${GHOST ? `<div class="tile"><b>${fmt1(p.league)}</b><span>League score</span></div>` : ''}<div class="tile"><b>${fmt1(p.avgPoints)}</b><span>Points a game</span></div><div class="tile"><b>${pct(p.wins, p.played)}%</b><span>Win rate</span></div>${GHOST ? '' : `<div class="tile"><b>${fmt1(p.avgScore)}</b><span>Average score</span></div>`}</div>
       <section class="sec"><div class="card">
@@ -1966,7 +2057,9 @@
     const live = state.live.filter(keep);
     const items = list.map(gameItem).join('');
     const liveHtml = live.length ? `<h2 class="glabel">In progress</h2><div class="glist">${live.map(liveItem).join('')}</div>${items ? '<h2 class="glabel">Finished</h2>' : ''}` : '';
-    return head + banner() + filters + liveHtml + (items ? `<div class="glist">${items}</div>` : live.length ? '' : '<div class="empty"><h2>No games match</h2><p>Try a different player, faction or map.</p></div>');
+    const nx = nextSetup();
+    const nextCard = `<a class="sstrip nextup" href="#/setup"><span class="ss-top"><b>Next game</b><span class="ss-all">Game setup</span></span><span class="nu">${mtok(nx.map)}<span>${esc(nx.map)}</span>${dtok(nx.deck)}<span>${esc(nx.deck)}</span></span></a>`;
+    return head + banner() + nextCard + filters + liveHtml + (items ? `<div class="glist">${items}</div>` : live.length ? '' : '<div class="empty"><h2>No games match</h2><p>Try a different player, faction or map.</p></div>');
   }
 
   function viewGame(id) {
@@ -1975,7 +2068,7 @@
     if (!g) return back + '<div class="empty"><h2>Game not found</h2><p>It may have been renumbered in the sheet.</p></div>';
     if (g.live) {
       const d = dayOf(g);
-      return back + `<header class="lt" style="margin-top:4px">${trail(6)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${g.start ? (d ? `Started ${esc(fmtDateLong(g.start))}, now on day ${d}` : `Starts ${esc(fmtDateLong(g.start))}`) : 'In progress'}${g.map ? `. Playing on ${esc(g.map)}` : ''}</p></div></header>
+      return back + `<header class="lt" style="margin-top:4px">${trail(6)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${g.start ? (d ? `Started ${esc(fmtDateLong(g.start))}, now on day ${d}` : `Starts ${esc(fmtDateLong(g.start))}`) : 'In progress'}${g.map ? `. Playing on ${esc(g.map)}` : ''}${g.deck ? `${g.map ? ' with the' : '. Playing with the'} ${esc(g.deck)} deck` : ''}</p></div></header>
       <div class="card">${vis(g).map(r => `<a class="result" style="grid-template-columns:auto 1fr" href="${link('player', r.player)}">${tok(r.player)}<span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(facName(r))}</span></span></a>`).join('')}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
       <p class="hint" style="margin:12px 2px">Results appear once the winner and finish date are in the sheet.</p>`;
     }
@@ -1985,7 +2078,7 @@
     const winCols = vis(g).filter(r => r.win).map(r => factionInfo(r.faction).color);
     const hero = winCols.length ? ` style="--c1:${winCols[0]};--c2:${winCols[winCols.length - 1]}"` : '';
     const goty = M() && M().goty && M().goty.g === g ? `<p class="goty">${ICON.toptable}${gotyName()}${state.year === 'all' || seasonDone(state.year) ? '' : ' so far'}</p>` : '';
-    return `<div class="ghero${winCols.length ? '' : ' plain'}"${hero}>${back}<header class="lt" style="margin-top:4px">${trail(7)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${esc(when)}${g.map ? `${g.days > 0 ? '. Played' : ''} on ${esc(g.map)}` : ''}</p>${goty}</div>${g.map ? mtok(g.map) : ''}</header></div>
+    return `<div class="ghero${winCols.length ? '' : ' plain'}"${hero}>${back}<header class="lt" style="margin-top:4px">${trail(7)}<div><h1>Game ${esc(g.id)}</h1><p class="sub">${esc(when)}${g.map ? `${g.days > 0 ? '. Played' : ''} on ${esc(g.map)}` : ''}${g.deck ? `${g.map ? ' with the' : '. Played with the'} ${esc(g.deck)} deck` : ''}</p>${goty}</div>${g.map ? mtok(g.map) : ''}</header></div>
       <div class="card">${gameResults(g)}${g.notes.length ? `<p class="notes">${esc(g.notes.join(' '))}</p>` : ''}</div>
       <button class="btn" data-act="share-game" data-id="${esc(g.key)}">${ICON.share}Share result</button>${gameChanges(g)}`;
   }
@@ -2113,9 +2206,51 @@
       m.top ? kv('Highest score', `${esc(m.top.r.player)}, ${esc(m.top.r.score)}`, link('game', m.top.g.key)) : '',
       m.goty ? kv(v.status === 'done' ? 'Game of the season' : 'Game of the season so far', `Game ${esc(m.goty.g.id)}`, link('game', m.goty.g.key)) : '',
     ].join('');
-    const table = `<section class="sec"><h2>${v.status === 'done' ? 'Final table' : 'Table so far'}</h2><div class="card"><ol class="rows">${m.ranked.map(standingRow).join('')}</ol></div>${m.tieNotes.length ? `<p class="hint tie-note">${m.tieNotes.map(esc).join(' ')}</p>` : ''}</section>`;
+    const table = `<section class="sec"><h2>${v.status === 'done' ? 'Final table' : 'Table so far'}</h2><div class="card"><ol class="rows">${m.ranked.map(p => standingRow(p)).join('')}</ol></div>${m.tieNotes.length ? `<p class="hint tie-note">${m.tieNotes.map(esc).join(' ')}</p>` : ''}</section>`;
     const games = `<section class="sec"><h2>Games</h2>${v.live.length && v.status !== 'done' ? `<h3 class="subh">In progress</h3><div class="glist">${v.live.map(liveItem).join('')}</div><h3 class="subh">Finished</h3>` : ''}<div class="glist">${[...v.games].reverse().map(gameItem).join('')}</div></section>`;
     return head + hero + show + table + `<section class="sec"><h2>The season in brief</h2><div class="card">${facts}</div></section>` + games;
+  }
+
+  /* ---------- Game setup ---------- */
+  const DECK_COLOURS = { standard: '#6F8FB0', exiles: '#A0748F' };
+  const dtok = deck => {
+    const c = /exile|partisan/i.test(deck) ? DECK_COLOURS.exiles : /standard/i.test(deck) ? DECK_COLOURS.standard : '#7A8077';
+    return `<span class="ftok mtok dtok" style="--c:${c}" title="${esc(deck)}" aria-hidden="true">${ICON.cards}</span>`;
+  };
+  // The map and deck for the next game: whichever has been used least in the season going on now (or this year
+  // without one), counting games still being played. A tie goes to the deck used least with that map, then to
+  // whichever was used longest ago, then the order in config.js.
+  function nextSetup() {
+    const t = todayDate();
+    const cur = state.seasons.find(x => x.start.t <= t.t && t.t <= x.end.t);
+    const pool = state.all.filter(g => (cur ? g.sk === cur.id : g.year === t.y));
+    const tally = (options, of) => {
+      const count = new Map(options.map(o => [o, 0])), last = new Map(options.map(o => [o, -1]));
+      pool.forEach((g, i) => { const v = of(g); if (count.has(v)) { count.set(v, count.get(v) + 1); last.set(v, i); } });
+      return { count, last };
+    };
+    const choose = (options, { count, last }, also) => [...options].sort((a, b) => (count.get(a) - count.get(b)) || (also ? also(a) - also(b) : 0) || (last.get(a) - last.get(b)))[0];
+    const maps = setupMaps(), m = tally(maps, g => g.map), map = choose(maps, m);
+    const d = tally(SETUP_DECKS, g => g.deck), deck = choose(SETUP_DECKS, d, x => pool.filter(g => g.map === map && g.deck === x).length);
+    return { map, deck, label: cur ? cur.name : String(t.y), maps: m.count, decks: d.count, games: pool.length, noDecks: pool.length > 0 && !pool.some(g => g.deck) };
+  }
+
+  function viewSetup() {
+    const n = nextSetup();
+    const head = `<a class="back" href="#/home">${ICON.back}Home</a><header class="lt" style="margin-top:4px">${trail(1)}<div><h1>Game setup</h1><p class="sub">The same setup for every game, and what to play next.</p></div></header>`;
+    const next = `<section class="sec" style="margin-top:0"><h2>Next game</h2><div class="card padded nextgame">
+      <div class="ng-row">${mtok(n.map)}<div><div class="k">Map</div><div class="v">${esc(n.map)}</div></div></div>
+      <div class="ng-row">${dtok(n.deck)}<div><div class="k">Card deck</div><div class="v">${esc(n.deck)}</div></div></div>
+      <p class="hint" style="margin:2px 0 0">The ones used least in ${esc(n.label)}, counting games still being played, so the maps and decks even out over the season.</p></div></section>`;
+    const rules = `<section class="sec"><h2>Rules for every game</h2><div class="card"><ul class="rules">${SETUP_RULES.map(r => `<li>${ICON.check}<span>${esc(r)}</span></li>`).join('')}</ul></div></section>`;
+    const rows = (counts, chosen, tokFn) => {
+      const top = Math.max(1, ...counts.values());
+      return `<div class="card">${[...counts].map(([k, c]) => `<div class="frow">${tokFn(k)}<div><div class="nm">${esc(k)}${k === chosen ? ' <span class="pill nextpill">Next</span>' : ''}</div><div class="bar mini"><i class="w" style="width:${(100 * c) / top}%"></i></div></div><div class="pct">${c}<span>${c === 1 ? 'game' : 'games'}</span></div></div>`).join('')}</div>`;
+    };
+    const usage = `<section class="sec"><h2>So far in ${esc(n.label)}</h2><p class="hint">${n.games ? `Across ${plural(n.games, 'game')}, including any still being played.` : 'No games yet, so it starts with the first in the list.'}</p>
+      <h3 class="subh">Maps</h3>${rows(n.maps, n.map, mtok)}<h3 class="subh">Card decks</h3>${rows(n.decks, n.deck, dtok)}
+      ${n.noDecks ? '<p class="hint" style="margin-top:10px">Pick each game\'s deck in the Deck column on the Games tab, so the app can keep the decks even too.</p>' : ''}</section>`;
+    return head + next + rules + usage + '<p class="hlinks" style="margin-top:18px"><a class="slink" href="#/points">How scoring works</a></p>';
   }
 
   /* ---------- Stats ---------- */
@@ -2615,6 +2750,7 @@
     else if (route === 'stats') html = viewStats();
     else if (route === 'recap') html = viewRecap();
     else if (route === 'points') html = viewPoints();
+    else if (route === 'setup') html = viewSetup();
     else if (route === 'faction') html = viewFaction(arg);
     else if (route === 'seasons') html = viewSeasons();
     else if (route === 'season') html = viewSeason(arg);
@@ -2820,5 +2956,5 @@
   load();
 
   // Exposed for testing only.
-  window.__ledger = { parseCSV, parseDate, buildGames, analyse, allTimeBadges, gameSpec, paintCard, buildSeasons, placeInSeasons, readLength, seasons: () => state.seasons, summaries: () => seasonSummaries(), period: () => state.year, games: () => state.all, model: () => state.model };
+  window.__ledger = { parseCSV, parseDate, buildGames, analyse, allTimeBadges, gameSpec, paintCard, buildSeasons, placeInSeasons, readLength, seasons: () => state.seasons, summaries: () => seasonSummaries(), period: () => state.year, games: () => state.all, model: () => state.model, titles: () => Object.fromEntries(titlesNow()), nextSetup: () => { const n = nextSetup(); return { map: n.map, deck: n.deck, label: n.label, maps: Object.fromEntries(n.maps), decks: Object.fromEntries(n.decks) }; } };
 })();
