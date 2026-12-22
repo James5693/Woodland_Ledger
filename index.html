@@ -133,6 +133,11 @@ main {
 .clearing.first .ring { border-color: var(--lantern); background: #35401F; box-shadow: 0 0 34px rgba(242, 184, 75, .25); }
 .clearing .nm { font-family: var(--serif); font-size: 16px; font-weight: 600; }
 .clearing .wn { font-size: 13px; color: var(--ink2); margin-top: -4px; }
+.tie-note { margin: 10px 2px 0; }
+.formula { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(8, 14, 10, .35); font-family: var(--serif); font-size: 18px; text-align: center; }
+.ghost-ex { margin: 4px 0 -8px; border-top: 1px solid var(--line); }
+.ghost-ex small { color: var(--ink3); font-size: 12.5px; }
+.fac .pts { margin-left: 8px; color: var(--ink3); white-space: nowrap; }
 .intro .clearing { animation: rise .7s cubic-bezier(.2, .8, .2, 1) both; }
 .intro .clearing.second { animation-delay: .12s; }
 .intro .clearing.third { animation-delay: .22s; }
@@ -306,6 +311,14 @@ details.fold > .fold-body { margin-top: 10px; }
 .frow .pct { font-family: var(--serif); font-size: 20px; font-weight: 600; text-align: right; }
 .frow .pct span { display: block; font-family: var(--sans); font-size: 11.5px; color: var(--ink3); font-weight: 400; }
 .mini { height: 5px; margin-top: 6px; max-width: 160px; }
+.sechead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 2px 4px; }
+.sechead h2 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -.005em; }
+.sec > .sechead + .card { margin-top: 12px; }
+.chip.sort { padding: 5px 26px 5px 12px; font-size: 13.5px; background-position: right 8px center; max-width: 58vw; }
+.fgroup { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 14px 0 4px; border-top: 1px solid var(--line); }
+.fgroup:first-child { border-top: 0; padding-top: 10px; }
+.fgroup b { font-family: var(--serif); font-size: 17px; font-weight: 600; }
+.fgroup span { color: var(--ink2); font-size: 13px; }
 .unplayed { color: var(--ink3); font-size: 13.5px; padding: 10px 0 12px; border-top: 1px solid var(--line); }
 .mrow { padding: 12px 0; }
 .mrow + .mrow { border-top: 1px solid var(--line); }

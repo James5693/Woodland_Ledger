@@ -9,7 +9,8 @@ window.LEDGER_CONFIG = {
   // Everyone can still switch years with the picker at the top of each screen.
   defaultSeason: "auto",
 
-  // Each player's colour in the app. Anyone not listed gets a colour automatically.
+  // Your group: these names are offered under "Whose phone is this?" from day one,
+  // with each player's colour. Anyone else who turns up in the sheet gets a colour automatically.
   players: {
     Wheeler: "#7FB2E5",
     Bouncer: "#EE8F62",
@@ -17,6 +18,20 @@ window.LEDGER_CONFIG = {
     Kev: "#C7A1E0"
   },
 
+  // League points for 1st, 2nd, 3rd and 4th in each game. The table ranks players by
+  // their average points a game. In games with more or fewer players, 1st and last keep
+  // these points and the places between are spread evenly. Level finishes share points.
+  placePoints: [40, 30, 20, 10],
+
+  // Smoothing: everyone starts each season as if they'd already played this many games,
+  // scoring an average 25 points in each, so one lucky or unlucky result only nudges the
+  // table. Its effect fades as real games add up. Lower it for a table that reacts faster
+  // (at 3, a guest who wins one game can top a whole season); set 0 for a plain average.
+  startingGames: 10,
+
   // Dates like 03/04/2027 are read as 3 April (UK). Set to true for US order.
-  usDates: false
+  usDates: false,
+
+  // Recap cards and share pictures in a paper-and-ink style. Set to true to turn it on.
+  paperCards: true
 };

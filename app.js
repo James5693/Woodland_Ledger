@@ -3,7 +3,7 @@
   'use strict';
 
   /* ---------- Settings ---------- */
-  const CFG = Object.assign({ csvUrl: '', season: 2027, players: {}, usDates: false }, window.LEDGER_CONFIG || {});
+  const CFG = Object.assign({ csvUrl: '', season: 2027, players: {}, usDates: false, placePoints: [40, 30, 20, 10], startingGames: 10 }, window.LEDGER_CONFIG || {});
   const CSV_URL = String(CFG.csvUrl || '').trim();
   const DEMO = !CSV_URL;
   const OPEN_ON = /^\d{4}$/.test(String(CFG.defaultSeason ?? '')) ? Number(CFG.defaultSeason) : (CFG.defaultSeason === 'all' ? 'all' : 'auto');
@@ -13,20 +13,22 @@
 
   /* ---------- Reference data ---------- */
   const FACTIONS = [
-    { name: 'Marquise de Cat', short: 'Marquise', mono: 'MC', color: '#D9733B', alias: ['marquise', 'cats', 'cat'] },
-    { name: 'Eyrie Dynasties', short: 'Eyrie', mono: 'ED', color: '#3F72B8', alias: ['eyrie', 'birds'] },
-    { name: 'Woodland Alliance', short: 'Alliance', mono: 'WA', color: '#4C9A55', alias: ['alliance', 'woodland'] },
-    { name: 'Vagabond', short: 'Vagabond', mono: 'VB', color: '#878D96', alias: ['vagabond 2', 'second vagabond'] },
-    { name: 'Riverfolk Company', short: 'Riverfolk', mono: 'RC', color: '#2E9FA5', alias: ['riverfolk', 'otters'] },
-    { name: 'Lizard Cult', short: 'Lizards', mono: 'LC', color: '#D9B840', alias: ['lizards', 'lizard'] },
-    { name: 'Underground Duchy', short: 'Duchy', mono: 'UD', color: '#B98E62', alias: ['duchy', 'moles'] },
-    { name: 'Corvid Conspiracy', short: 'Corvids', mono: 'CC', color: '#6C58A6', alias: ['corvids', 'crows'] },
-    { name: 'Lord of the Hundreds', short: 'Hundreds', mono: 'LH', color: '#BF4339', alias: ['hundreds', 'rats'] },
-    { name: 'Keepers in Iron', short: 'Keepers', mono: 'KI', color: '#6F7E8E', alias: ['keepers', 'badgers'] },
-    { name: 'Lilypad Diaspora', short: 'Lilypads', mono: 'LD', color: '#86B84F', alias: ['lilypad', 'lilypads', 'frogs'] },
-    { name: 'Twilight Council', short: 'Council', mono: 'TC', color: '#56498C', alias: ['twilight', 'council', 'bats'] },
-    { name: 'Knaves of the Deepwood', short: 'Knaves', mono: 'KD', color: '#AE4E89', alias: ['knaves', 'skunks'] },
+    { name: 'Marquise de Cat', type: 'militant', short: 'Marquise', mono: 'MC', color: '#D9733B', alias: ['marquise', 'cats', 'cat'] },
+    { name: 'Eyrie Dynasties', type: 'militant', short: 'Eyrie', mono: 'ED', color: '#3F72B8', alias: ['eyrie', 'birds'] },
+    { name: 'Woodland Alliance', type: 'insurgent', short: 'Alliance', mono: 'WA', color: '#4C9A55', alias: ['alliance', 'woodland'] },
+    { name: 'Vagabond', type: 'insurgent', short: 'Vagabond', mono: 'VB', color: '#878D96', alias: ['vagabond 2', 'second vagabond'] },
+    { name: 'Riverfolk Company', type: 'insurgent', short: 'Riverfolk', mono: 'RC', color: '#2E9FA5', alias: ['riverfolk', 'otters'] },
+    { name: 'Lizard Cult', type: 'insurgent', short: 'Lizards', mono: 'LC', color: '#D9B840', alias: ['lizards', 'lizard'] },
+    { name: 'Underground Duchy', type: 'militant', short: 'Duchy', mono: 'UD', color: '#B98E62', alias: ['duchy', 'moles'] },
+    { name: 'Corvid Conspiracy', type: 'insurgent', short: 'Corvids', mono: 'CC', color: '#6C58A6', alias: ['corvids', 'crows'] },
+    { name: 'Lord of the Hundreds', type: 'militant', short: 'Hundreds', mono: 'LH', color: '#BF4339', alias: ['hundreds', 'rats'] },
+    { name: 'Keepers in Iron', type: 'militant', short: 'Keepers', mono: 'KI', color: '#6F7E8E', alias: ['keepers', 'badgers'] },
+    { name: 'Lilypad Diaspora', type: 'militant', short: 'Lilypads', mono: 'LD', color: '#86B84F', alias: ['lilypad', 'lilypads', 'frogs'] },
+    { name: 'Twilight Council', type: 'insurgent', short: 'Council', mono: 'TC', color: '#56498C', alias: ['twilight', 'council', 'bats'] },
+    { name: 'Knaves of the Deepwood', type: 'insurgent', short: 'Knaves', mono: 'KD', color: '#AE4E89', alias: ['knaves', 'skunks'] },
   ];
+  // Militant and insurgent as in advanced setup (militant setup cards have a red name and a sword).
+  const FACTION_TYPES = [['militant', 'Militant'], ['insurgent', 'Insurgent']];
   const FACTION_KEY = new Map();
   FACTIONS.forEach(f => [f.name, f.short, ...f.alias].forEach(k => FACTION_KEY.set(k.toLowerCase(), f)));
   const MAPS = ['Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge'];
@@ -77,6 +79,8 @@
   const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   const fmt1 = n => (n == null ? '–' : (Math.round(n * 10) / 10).toFixed(1));
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const fmtPts = n => (n == null ? '–' : String(Math.round(n * 10) / 10));
   const pad = n => String(n).padStart(2, '0');
   const inc = (map, key, by = 1) => map.set(key, (map.get(key) || 0) + by);
   const link = (route, arg) => `#/${route}${arg != null ? '/' + encodeURIComponent(arg) : ''}`;
@@ -201,11 +205,62 @@
       g.winType = g.winners[0] ? g.winners[0].winType : null;
       // No winner and no finish date yet: the game is still being played.
       g.live = !g.winners.length && !g.end;
+      awardPoints(g);
     });
     return games;
   }
 
   /* ---------- Working out the numbers ---------- */
+  /* ---------- League points ---------- */
+  // Points for each finishing place in a game. A game with as many players as the list
+  // uses the list as it is (40, 30, 20, 10 for four). Any other size keeps the same points
+  // for first and last and spreads the places between evenly.
+  const PTS = (Array.isArray(CFG.placePoints) ? CFG.placePoints.map(Number).filter(Number.isFinite) : []).length >= 2 ? CFG.placePoints.map(Number) : [40, 30, 20, 10];
+  // Smoothing: everyone starts the season with a few made-up average games, so one lucky (or
+  // unlucky) result early on can't put someone top or bottom. Their pull fades as real games add up.
+  const GHOST = Math.max(0, Math.round(Number(CFG.startingGames ?? 10)));
+  const BASE = PTS.reduce((a, b) => a + b, 0) / PTS.length;
+  const leagueScore = p => (p.scored + GHOST ? (p.points + GHOST * BASE) / (p.scored + GHOST) : null);
+  function pointsFor(place, players) {
+    if (players === PTS.length) return PTS[place - 1];
+    const hi = PTS[0], lo = PTS[PTS.length - 1];
+    return lo + ((hi - lo) * (players - place)) / (players - 1);
+  }
+  // Players who finish level (a coalition win, or the same score) share the points for the places they cover.
+  const finishKey = r => (r.win ? 'W' : (r.score ?? 'none'));
+  function awardPoints(g) {
+    g.rows.forEach(r => { r.points = null; });
+    const n = g.rows.length;
+    if (g.live || n < 2) return;
+    for (let j = 0; j < n;) {
+      let k = j;
+      while (k + 1 < n && finishKey(g.rows[k + 1]) === finishKey(g.rows[j])) k++;
+      let sum = 0;
+      for (let x = j; x <= k; x++) sum += pointsFor(x + 1, n);
+      for (let x = j; x <= k; x++) g.rows[x].points = sum / (k - j + 1);
+      j = k + 1;
+    }
+  }
+  // A line under the standings saying how a tie on score was settled.
+  function tieNote(group) {
+    const score = fmt1(group[0].league);
+    if (group.length === 2) {
+      const [a, b] = group;
+      const h = a.h2h.get(b.name) || { w: 0, l: 0, t: 0 };
+      const games = h.w + h.l + h.t;
+      if (!games) return `${a.name} and ${b.name} are level on ${score} and haven't played each other yet, so they share ${ordinal(a.rank)}.`;
+      if (h.w === h.l) return `${a.name} and ${b.name} are level on ${score} and ${h.w}–${h.l} head to head, so they share ${ordinal(a.rank)}.`;
+      return `${a.name} is above ${b.name} on head to head: level on ${score}, but ${h.w}–${h.l} in games together.`;
+    }
+    const shared = group.every(p => p.tieNet === group[0].tieNet);
+    return shared
+      ? `${listAnd(group.map(p => p.name))} are level on ${score} and on head to head, so they share ${ordinal(group[0].rank)}.`
+      : `${listAnd(group.map(p => p.name))} are level on ${score}, so they're in order of head to head against each other.`;
+  }
+  const rankText = p => (p.rank ? `${ordinal(p.rank)} place` : 'not ranked yet');
+  const SCORE_WORD = GHOST ? 'league score' : 'points a game';
+  const r1 = v => Math.round((v ?? -1) * 10);
+
   function beats(a, b) {
     if (a.win && !b.win) return 'w';
     if (!a.win && b.win) return 'l';
@@ -256,7 +311,7 @@
     games.forEach((g, i) => { g.seq = i + 1; });
     const players = new Map();
     const P = name => {
-      if (!players.has(name)) players.set(name, { name, played: 0, wins: 0, scores: [], fPlays: new Map(), fWins: new Map(), fLast: new Map(), maps: new Set(), winTypes: { points: 0, dominance: 0, coalition: 0 }, results: [], streak: 0, bestStreak: 0, h2h: new Map(), badges: {}, games: [], rec: {}, runStart: null, monthWins: new Map() });
+      if (!players.has(name)) players.set(name, { name, played: 0, wins: 0, scores: [], points: 0, scored: 0, finishes: new Map(), fPlays: new Map(), fWins: new Map(), fLast: new Map(), maps: new Set(), winTypes: { points: 0, dominance: 0, coalition: 0 }, results: [], streak: 0, bestStreak: 0, h2h: new Map(), badges: {}, games: [], rec: {}, runStart: null, monthWins: new Map() });
       return players.get(name);
     };
     const earn = (p, id, g) => { if (!p.badges[id]) p.badges[id] = { game: g }; };
@@ -266,6 +321,7 @@
         const p = P(r.player);
         p.played++; p.games.push(g);
         if (r.score != null) p.scores.push(r.score);
+        if (r.points != null) { p.points += r.points; p.scored++; inc(p.finishes, r.place); }
         inc(p.fPlays, r.faction); p.fLast.set(r.faction, g.seq);
         if (g.map) p.maps.add(g.map);
         p.results.push(r.win);
@@ -299,6 +355,8 @@
     for (const p of players.values()) {
       p.winRate = p.played ? p.wins / p.played : 0;
       p.avgScore = p.scores.length ? p.scores.reduce((a, b) => a + b, 0) / p.scores.length : null;
+      p.avgPoints = p.scored ? p.points / p.scored : null;
+      p.league = p.scored ? leagueScore(p) : null;
       const fav = argmax(p.fPlays, f => p.fLast.get(f));
       p.favourite = fav ? { faction: fav[0], n: fav[1] } : null;
       const best = argmax(p.fWins, f => p.fLast.get(f));
@@ -307,8 +365,34 @@
       p.badgeCount = Object.keys(p.badges).length;
     }
 
-    const board = [...players.values()].sort((a, b) => (b.wins - a.wins) || (b.winRate - a.winRate) || (b.played - a.played) || a.name.localeCompare(b.name));
-    board.forEach((p, i) => { p.rank = i > 0 && board[i - 1].wins === p.wins && board[i - 1].winRate === p.winRate ? board[i - 1].rank : i + 1; });
+    // The table: league score (average points a game, smoothed). Anyone with a finished game is ranked.
+    const all = [...players.values()];
+    all.forEach(p => { p.ranked = p.scored > 0; });
+    // Players are level when their scores match as shown (to one decimal place). Level players are
+    // split by head to head: who finished ahead of the others more often in games they both played.
+    // If that's level too, they share the place.
+    const h2hNet = (p, group) => group.reduce((sum, q) => {
+      if (q === p) return sum;
+      const h = p.h2h.get(q.name) || { w: 0, l: 0 };
+      return sum + h.w - h.l;
+    }, 0);
+    const sorted = all.sort((a, b) => (b.ranked - a.ranked) || (r1(b.league) - r1(a.league)) || a.name.localeCompare(b.name));
+    const board = [];
+    const tieNotes = [];
+    for (let i = 0; i < sorted.length;) {
+      let j = i;
+      while (j + 1 < sorted.length && sorted[j + 1].ranked && sorted[i].ranked && r1(sorted[j + 1].league) === r1(sorted[i].league)) j++;
+      const group = sorted.slice(i, j + 1);
+      group.forEach(p => { p.tieNet = group.length > 1 ? h2hNet(p, group) : 0; });
+      group.sort((a, b) => (b.tieNet - a.tieNet) || (b.scored - a.scored) || (b.wins - a.wins) || a.name.localeCompare(b.name));
+      group.forEach((p, k) => {
+        const prev = board[board.length - 1];
+        p.rank = !p.ranked ? null : k > 0 && p.tieNet === group[k - 1].tieNet ? prev.rank : board.length + 1;
+        board.push(p);
+      });
+      if (group.length > 1 && group[0].ranked) tieNotes.push(tieNote(group));
+      i = j + 1;
+    }
 
     // Factions
     const fStats = new Map();
@@ -351,7 +435,7 @@
       });
       return { def, best };
     });
-    return { games, players, board, factions, maps, series, winTypeTotals, top, months, recentBadges, records };
+    return { games, players, board, ranked: board.filter(p => p.rank), tieNotes, factions, maps, series, winTypeTotals, top, months, recentBadges, records };
   }
 
   /* ---------- State ---------- */
@@ -506,21 +590,24 @@
   }
 
   function leaderLine() {
-    const b = M().board;
-    const top = b.filter(p => p.wins === b[0].wins && b[0].wins > 0);
+    const b = M().ranked;
+    if (!b.length) return '<p class="leader">No results yet. All to play for.</p>';
+    const top = b.filter(p => p.rank === 1);
+    const lead = fmt1(top[0].league);
     const mine = me() && M().players.get(me());
-    if (!b[0].wins) return '<p class="leader">No wins yet. All to play for.</p>';
-    if (mine) {
-      if (top.includes(mine)) return `<p class="leader">${top.length > 1 ? `You're level at the top with ${esc(listAnd(top.filter(p => p !== mine).map(p => p.name)))} on ${plural(mine.wins, 'win')}.` : `You're top of the table with ${plural(mine.wins, 'win')}.`}</p>`;
-      const gap = b[0].wins - mine.wins;
-      return `<p class="leader">You're ${ordinal(mine.rank)}, ${plural(gap, 'win')} behind ${esc(listAnd(top.map(p => p.name)))}.</p>`;
+    if (mine && mine.rank) {
+      if (top.includes(mine)) return `<p class="leader">${top.length > 1 ? `You're level at the top with ${esc(listAnd(top.filter(p => p !== mine).map(p => p.name)))} on ${lead}.` : `You're top of the table on ${lead}.`}</p>`;
+      if (r1(mine.league) === r1(top[0].league)) return `<p class="leader">You're ${ordinal(mine.rank)}, level with ${esc(listAnd(top.map(p => p.name)))} on ${lead} but behind on head to head.</p>`;
+      const gap = top[0].league - mine.league;
+      return `<p class="leader">You're ${ordinal(mine.rank)}, ${fmt1(gap)} behind ${esc(listAnd(top.map(p => p.name)))}.</p>`;
     }
-    if (top.length > 1) return `<p class="leader">${esc(listAnd(top.map(p => p.name)))} are level on ${plural(top[0].wins, 'win')}.</p>`;
-    return `<p class="leader">${esc(b[0].name)} leads with ${plural(b[0].wins, 'win')}.</p>`;
+    const runnerUp = b.find(p => p.rank > 1);
+    const onH2h = top.length === 1 && runnerUp && r1(runnerUp.league) === r1(top[0].league);
+    return `<p class="leader">${top.length > 1 ? `${esc(listAnd(top.map(p => p.name)))} are level on ${lead}.` : `${esc(top[0].name)} leads on ${lead}${onH2h ? `, ahead of ${esc(runnerUp.name)} on head to head` : ''}.`}</p>`;
   }
 
   function podium() {
-    const b = M().board.slice(0, 3);
+    const b = M().ranked.slice(0, 3);
     const spots = [{ x: 50, y: 34, cls: 'first', size: 'xl' }, { x: 19, y: 64, cls: 'second', size: 'l' }, { x: 81, y: 68, cls: 'third', size: 'l' }];
     // Small outlying clearings, each joined to its nearest podium clearing, like paths on the board.
     const extra = [[4, 36, 1], [96, 40, 2], [34, 97, 1], [66, 99, 2], [24, 10, 0], [78, 8, 0]];
@@ -528,8 +615,8 @@
     const lines = [[0, 1], [0, 2], [1, 2]].filter(([a, c]) => b[a] && b[c]).map(([a, c]) => line(spots[a], spots[c])).join('')
       + extra.filter(e => b[e[2]]).map(([x, y, i]) => line({ x, y }, spots[i], 0.5)).join('');
     const dots = extra.filter(e => b[e[2]]).map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="1.6" ry="2.4"/>`).join('');
-    const clearings = b.map((p, i) => `<a class="clearing ${spots[i].cls}" href="${link('player', p.name)}" style="left:${spots[i].x}%;top:${spots[i].y}%" aria-label="${esc(ordinal(p.rank))}: ${esc(p.name)}, ${plural(p.wins, 'win')}">
-        <span class="ring">${tok(p.name, spots[i].size)}</span><span class="nm">${esc(p.name)}</span><span class="wn">${plural(p.wins, 'win')}</span></a>`).join('');
+    const clearings = b.map((p, i) => `<a class="clearing ${spots[i].cls}" href="${link('player', p.name)}" style="left:${spots[i].x}%;top:${spots[i].y}%" aria-label="${esc(ordinal(p.rank))}: ${esc(p.name)}, ${SCORE_WORD} ${fmt1(p.league)}">
+        <span class="ring">${tok(p.name, spots[i].size)}</span><span class="nm">${esc(p.name)}</span><span class="wn">${fmt1(p.league)}</span></a>`).join('');
     return `<div class="podium${state.intro ? ' intro' : ''}"><svg class="paths" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <g stroke="rgba(240,242,232,.24)" stroke-width="1.6" stroke-dasharray="2 6" stroke-linecap="round" fill="none">${lines}</g>
       <g fill="rgba(240,242,232,.14)">${dots}</g></svg>${clearings}</div>`;
@@ -541,22 +628,42 @@
     if (!p) return '';
     const nextBadge = BADGES.find(b => !p.badges[b.id]);
     return `<section class="sec"><h2>Your season</h2><a class="card padded" style="display:block" href="${link('player', n)}">
-      <div style="display:flex;align-items:center;gap:14px">${tok(n, 'l')}<div style="flex:1;min-width:0"><div style="font-family:var(--serif);font-size:19px;font-weight:600;line-height:1.2">${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</div>
-      <div style="color:var(--ink2);font-size:14px;margin-top:2px">${pct(p.wins, p.played)}% won, ${ordinal(p.rank)} place</div><div style="margin-top:6px">${formDots(p.form)} <span style="color:var(--ink3);font-size:12.5px;margin-left:4px">last five</span></div></div></div>
+      <div style="display:flex;align-items:center;gap:14px">${tok(n, 'l')}<div style="flex:1;min-width:0"><div style="font-family:var(--serif);font-size:19px;font-weight:600;line-height:1.2">${cap(SCORE_WORD)} ${fmt1(p.league)}</div>
+      <div style="color:var(--ink2);font-size:14px;margin-top:2px">${cap(rankText(p))}, ${fmt1(p.avgPoints)} points a game, ${plural(p.wins, 'win')}</div><div style="margin-top:6px">${formDots(p.form)} <span style="color:var(--ink3);font-size:12.5px;margin-left:4px">last five</span></div></div></div>
       ${nextBadge ? `<p style="margin:12px 0 0;color:var(--ink2);font-size:14px">Next badge: <b style="color:var(--ink)">${esc(nextBadge.name)}</b>. ${esc(nextBadge.desc)}.</p>` : ''}</a></section>`;
   }
 
   function standings() {
-    const rows = M().board.map(p => `<li><a class="row" href="${link('player', p.name)}">
-      <span class="rank">${p.rank}</span>
-      <span class="who">${tok(p.name)}<span><span class="nm">${esc(p.name)}${p.name === me() ? ' <span class="pill" style="font-size:11px;padding:1px 7px">You</span>' : ''}</span><br><span class="meta">${plural(p.played, 'game')}, ${pct(p.wins, p.played)}% won</span> ${formDots(p.form)}</span></span>
-      <span class="num"><b>${p.wins}</b><span>${p.wins === 1 ? 'win' : 'wins'}</span></span></a></li>`).join('');
-    return `<section class="sec"><h2>Standings</h2><div class="card"><ol class="rows">${rows}</ol></div></section>`;
+    const m = M();
+    const row = p => `<li><a class="row" href="${link('player', p.name)}">
+      <span class="rank">${p.rank || '–'}</span>
+      <span class="who">${tok(p.name)}<span><span class="nm">${esc(p.name)}${p.name === me() ? ' <span class="pill" style="font-size:11px;padding:1px 7px">You</span>' : ''}</span><br><span class="meta">${plural(p.played, 'game')}, ${plural(p.wins, 'win')}${GHOST ? `, ${fmt1(p.avgPoints)} a game` : ''}</span> ${formDots(p.form)}</span></span>
+      <span class="num"><b>${fmt1(p.league)}</b><span>${GHOST ? 'score' : 'pts a game'}</span></span></a></li>`;
+    const rule = `${PTS.map(fmtPts).join(', ')} points for ${PTS.length === 4 ? '1st to 4th' : `1st to ${ordinal(PTS.length)}`} in each game.${GHOST ? ` The score is your average, with everyone starting on ${plural(GHOST, 'game')} of ${fmtPts(BASE)} points.` : ' Ranked by average points a game.'}`;
+    const notes = m.tieNotes.length ? `<p class="hint tie-note">${m.tieNotes.map(esc).join(' ')}</p>` : '';
+    return `<section class="sec"><h2>Standings</h2><p class="hint">${rule} <a href="#/points" style="color:var(--lantern)">How it works</a></p><div class="card"><ol class="rows">${m.ranked.map(row).join('')}</ol></div>${notes}</section>`;
+  }
+
+  // A short page explaining the table, linked from the standings.
+  function viewPoints() {
+    const sizes = [...new Set([PTS.length, 2, 3, 4, 5, 6])].sort((a, b) => a - b);
+    const table = sizes.map(n => `<div class="kv"><span>${n} players</span><span class="val">${Array.from({ length: n }, (_, i) => fmtPts(pointsFor(i + 1, n))).join(', ')}</span></div>`).join('');
+    return `<a class="back" href="#/home">${ICON.back}Home</a><header class="lt" style="margin-top:4px"><div><h1>How the table works</h1></div></header>
+      <div class="card padded"><p style="margin:0 0 10px">Every finished game gives each player points for where they finished. The table ranks everyone by their average points a game, so playing more games doesn't help or hurt you.</p>
+      <p style="margin:0 0 10px">Players who finish level share the points for the places they cover. Two coalition winners in a four-player game each get ${fmtPts((pointsFor(1, 4) + pointsFor(2, 4)) / 2)}, for example.</p>
+      <p style="margin:0 0 10px">If players are level on score, as shown to one decimal place, whoever has finished ahead of the other more often in games they've both played goes higher. If that's level too, they share the place.</p>
+      <p style="margin:0">Wins, win rate and everything else are still on each player's page.</p></div>
+      ${GHOST ? `<section class="sec"><h2>The league score</h2><div class="card padded">
+        <p style="margin:0 0 10px">Everyone starts the season as if they'd already played ${plural(GHOST, 'game')} and scored ${fmtPts(BASE)}, an average result, in each. Your real games are added on top:</p>
+        <p class="formula">(your points + ${fmtPts(GHOST * BASE)}) ÷ (your games + ${GHOST})</p>
+        <p style="margin:0 0 10px">So one lucky win only nudges you up and one bad game only nudges you down, and a guest who wins their only game doesn't jump above someone who's played all season. The made-up games matter less with every real one.</p>
+        ${ghostExamples()}</div></section>` : ''}
+      <section class="sec"><h2>Points by finishing place</h2><p class="hint">From 1st place down. 1st and last always get the same points, and the places between are spread evenly.</p><div class="card">${table}</div></section>`;
   }
 
   function gameResults(g) {
     return g.rows.map(r => `<a class="result${r.win ? ' won' : ''}" href="${link('player', r.player)}"><span class="place">${r.place}</span>${tok(r.player)}
-      <span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}</span></span>${resultLabel(r)}</a>`).join('');
+      <span><span class="nm" style="font-weight:600">${esc(r.player)}${esc(you(r.player))}</span><span class="fac">${ftok(r.faction, 's')}${esc(r.faction)}${r.points != null ? `<span class="pts">${fmtPts(r.points)} pts</span>` : ''}</span></span>${resultLabel(r)}</a>`).join('');
   }
 
   function lastGame() {
@@ -615,11 +722,14 @@
       return `<li><a class="row" href="${link('game', g.key)}"><span class="rank">${r.place}</span><span class="who">${ftok(r.faction)}<span><span class="nm">${esc(r.faction)}</span><br><span class="meta">Game ${esc(g.id)}, ${esc(fmtDate(g.date))}${g.map ? ', ' + esc(g.map) : ''}</span></span></span>${resultLabel(r)}</a></li>`; }).join('');
 
     return head + banner() + picker + swipeHint + `<div id="swipe">
-      <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${ordinal(p.rank)} place, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>
+      <div class="phead">${tok(chosen, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(chosen)}</h1><p>${cap(rankText(p))}, ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}</p>
         ${compareWith ? `<a class="pill cmp-btn" href="#/compare/${encodeURIComponent(chosen)}/${encodeURIComponent(compareWith)}">${ICON.compare}Compare</a>` : ''}</div></div>
-      <div class="tiles"><div class="tile"><b>${pct(p.wins, p.played)}%</b><span>Win rate</span></div><div class="tile"><b>${fmt1(p.avgScore)}</b><span>Average score</span></div><div class="tile"><b>${p.bestStreak}</b><span>Best run of wins</span></div></div>
+      <div class="tiles">${GHOST ? `<div class="tile"><b>${fmt1(p.league)}</b><span>League score</span></div>` : ''}<div class="tile"><b>${fmt1(p.avgPoints)}</b><span>Points a game</span></div><div class="tile"><b>${pct(p.wins, p.played)}%</b><span>Win rate</span></div>${GHOST ? '' : `<div class="tile"><b>${fmt1(p.avgScore)}</b><span>Average score</span></div>`}</div>
       <section class="sec"><div class="card">
         <div class="kv"><span>Last five games</span><span class="val">${formDots(p.form)}</span></div>
+        <div class="kv"><span>Finishes</span><span class="val types">${finishPills(p)}</span></div>
+        <div class="kv"><span>Best run of wins</span><span class="val">${plural(p.bestStreak, 'win')}</span></div>
+        ${GHOST ? `<div class="kv"><span>Average score</span><span class="val">${fmt1(p.avgScore)}</span></div>` : ''}
         <div class="kv"><span>Favourite faction</span><span class="val">${p.favourite ? `${ftok(p.favourite.faction, 's')}${esc(p.favourite.faction)}` : '–'}</span></div>
         <div class="kv"><span>Most wins as</span><span class="val">${p.bestFaction ? `${ftok(p.bestFaction.faction, 's')}${esc(p.bestFaction.faction)}` : '–'}</span></div>
         <div class="kv"><span>How they win</span><span class="val types">${WIN_TYPES.map(([k, l]) => `<span class="pill">${l} ${p.winTypes[k]}</span>`).join('')}</span></div>
@@ -630,6 +740,22 @@
       ${fold('badges', 'Badges', badgeTease, `<div class="badges">${badges}</div>`)}
       ${fold('recent', 'Recent games', recentTease, `<div class="card"><ul class="rows">${recent}</ul></div>`)}
       </div>`;
+  }
+
+  // Worked examples of the league score, for the explainer page.
+  function ghostExamples() {
+    const ex = [[1, [PTS[0]], 'Won their only game'], [1, [PTS[PTS.length - 1]], 'Came last in their only game'], [3, [PTS[0], PTS[0], PTS[0]], 'Won all 3 games'], [10, null, '10 games averaging 30'], [30, null, '30 games averaging 30']];
+    return `<div class="ghost-ex">${ex.map(([n, list, label]) => {
+      const pts = list ? list.reduce((a, b) => a + b, 0) : n * 30;
+      const score = (pts + GHOST * BASE) / (n + GHOST);
+      return `<div class="kv"><span>${esc(label)}<br><small>(${fmtPts(pts)} + ${fmtPts(GHOST * BASE)}) ÷ ${n + GHOST}</small></span><span class="val">${fmt1(score)}</span></div>`;
+    }).join('')}</div>`;
+  }
+
+  // How often a player finished 1st, 2nd and so on.
+  function finishPills(p) {
+    const places = [...p.finishes.keys()].sort((a, b) => a - b);
+    return places.length ? places.map(k => `<span class="pill">${ordinal(k)} ${p.finishes.get(k)}</span>`).join('') : '–';
   }
 
   /* ---------- Compare ---------- */
@@ -647,6 +773,8 @@
     // Each row: label, how to show it, and which way is better (1 higher, -1 lower, 0 neither).
     const recV = (p, id) => (p.rec[id] ? p.rec[id].v : null);
     const rows = [
+      ...(GHOST ? [['League score', p => p.league, 1, fmt1]] : []),
+      ['Points a game', p => p.avgPoints, 1, fmt1],
       ['Wins', p => p.wins, 1],
       ['Games', p => p.played, 0],
       ['Win rate', p => (p.played ? p.wins / p.played : null), 1, v => `${Math.round(v * 100)}%`],
@@ -777,11 +905,24 @@
     const m = M();
     const head = `<header class="lt"><div><h1>Stats</h1><p class="sub">${state.all.length ? yearPicker() + ' ' : ''}Everything across ${state.year === 'all' ? 'every season' : 'the season'}</p></div></header>`;
     if (!m || !m.games.length) return head + banner() + emptyState();
-    const played = m.factions.filter(f => f.plays).sort((a, b) => (b.plays - a.plays) || (b.rate - a.rate));
+    const fSort = sortChoice('factions');
+    const byRate = dir => (a, b) => dir * (a.wins / a.plays - b.wins / b.plays) || (b.plays - a.plays) || a.info.name.localeCompare(b.info.name);
+    const fOrder = { played: (a, b) => (b.plays - a.plays) || (b.wins / b.plays - a.wins / a.plays) || a.info.name.localeCompare(b.info.name), 'rate-desc': byRate(-1), 'rate-asc': byRate(1), type: byRate(-1) }[fSort];
+    const played = m.factions.filter(f => f.plays).sort(fOrder);
     const unplayed = m.factions.filter(f => !f.plays);
-    const frows = played.map(f => `<div class="frow">${ftok(f.info.name)}<div><div class="nm">${esc(f.info.name)}</div><div class="meta">${plural(f.plays, 'game')}, average ${fmt1(f.avg)}${f.topBy ? `, mostly ${esc(f.topBy[0])}` : ''}</div>
-      <div class="bar mini"><i class="w" style="width:${pct(f.wins, f.plays)}%"></i></div></div><div class="pct">${pct(f.wins, f.plays)}%<span>${plural(f.wins, 'win')}</span></div></div>`).join('');
-    const mrows = m.maps.map(s => `<div class="mrow"><div class="top"><h3>${esc(s.name)}</h3><span style="color:var(--ink2);font-size:14px">${s.games ? plural(s.games, 'game') : 'Not played yet'}</span></div>
+    const frow = f => `<div class="frow">${ftok(f.info.name)}<div><div class="nm">${esc(f.info.name)}</div><div class="meta">${plural(f.plays, 'game')}, average ${fmt1(f.avg)}${f.topBy ? `, mostly ${esc(f.topBy[0])}` : ''}</div>
+      <div class="bar mini"><i class="w" style="width:${pct(f.wins, f.plays)}%"></i></div></div><div class="pct">${pct(f.wins, f.plays)}%<span>${plural(f.wins, 'win')}</span></div></div>`;
+    // By type: militant factions, then insurgent, each with the group's overall win rate.
+    const frows = fSort !== 'type' ? played.map(frow).join('') : FACTION_TYPES.map(([type, label]) => {
+      const group = played.filter(f => f.info.type === type);
+      if (!group.length) return '';
+      const plays = group.reduce((a, f) => a + f.plays, 0), wins = group.reduce((a, f) => a + f.wins, 0);
+      return `<div class="fgroup"><b>${label}</b><span>${pct(wins, plays)}% won across ${plural(plays, 'pick')}</span></div>${group.map(frow).join('')}`;
+    }).join('');
+    const fHint = { played: 'Win rate, most played first.', 'rate-desc': 'Highest win rate first.', 'rate-asc': 'Lowest win rate first.', type: 'Militant factions, then insurgent, each by win rate.' }[fSort];
+    const mSort = sortChoice('maps');
+    const maps = [...m.maps].sort({ played: (a, b) => (b.games - a.games) || a.name.localeCompare(b.name), least: (a, b) => (a.games - b.games) || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name) }[mSort]);
+    const mrows = maps.map(s => `<div class="mrow"><div class="top"><h3>${esc(s.name)}</h3><span style="color:var(--ink2);font-size:14px">${s.games ? plural(s.games, 'game') : 'Not played yet'}</span></div>
       ${s.games ? `<div class="meta">Most wins: ${s.topPlayer ? `${esc(s.topPlayer[0])} (${s.topPlayer[1]})` : '–'}. Best faction: ${s.topFaction ? `${esc(s.topFaction[0])} (${s.topFaction[1]})` : '–'}.</div>` : ''}</div>`).join('');
     const tt = m.winTypeTotals, total = tt.points + tt.dominance + tt.coalition;
     const split = total ? `<div class="split" role="img" aria-label="Points ${tt.points}, dominance ${tt.dominance}, coalition ${tt.coalition}">
@@ -789,8 +930,8 @@
       <div class="legend"><span><i style="background:var(--lantern)"></i>Points</span><span><i style="background:var(--moss)"></i>Dominance</span><span><i style="background:#9FC9D8"></i>Coalition</span></div>` : '<p class="hint">No wins logged yet.</p>';
     return head + banner() + `
       <section class="sec" style="margin-top:0"><h2>${state.year === 'all' ? 'Wins over time' : 'Wins through the season'}</h2><p class="hint">Running total after each game${me() ? '. Your line is the bold one.' : '.'}</p><div class="card padded" style="padding-bottom:4px">${winsChart()}</div></section>
-      <section class="sec"><h2>Factions</h2><p class="hint">Win rate, most played first.</p><div class="card">${frows}${unplayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(unplayed.map(f => f.info.name)))}</div>` : ''}</div></section>
-      <section class="sec"><h2>Maps</h2><div class="card">${mrows}</div></section>
+      <section class="sec">${sortHead('factions', 'Factions')}<p class="hint">${fHint}</p><div class="card">${frows}${unplayed.length ? `<div class="unplayed">Not played yet: ${esc(listAnd(unplayed.map(f => f.info.name)))}</div>` : ''}</div></section>
+      <section class="sec">${sortHead('maps', 'Maps')}<div class="card">${mrows}</div></section>
       <section class="sec"><h2>Records</h2><p class="hint">Who holds each one${state.year === 'all' ? ' across every season' : ''}. A tie stays with whoever set it first.</p><div class="card">${m.records.map(({ def, best }) => recordRow(def, best && best.x, best && best.p.name)).join('')}</div></section>
       <section class="sec"><h2>How games were won</h2><div class="card padded">${split}</div></section>${gameLength()}`;
   }
@@ -806,6 +947,21 @@
       <div class="kv"><span>Average</span><span class="val">${fmt1(avg)} days</span></div>${kv('Quickest', quick)}${kv('Longest', long)}</div></section>`;
   }
 
+  // How the Factions and Maps lists on Stats are ordered. Each phone remembers its choice.
+  const SORTS = {
+    factions: [['played', 'Most played'], ['rate-desc', 'Win rate, high to low'], ['rate-asc', 'Win rate, low to high'], ['type', 'By type']],
+    maps: [['played', 'Most played'], ['least', 'Least played'], ['name', 'A to Z']],
+  };
+  const sortKey = list => `woodland-ledger:sort-${list}`;
+  function sortChoice(list) {
+    const v = store.get(sortKey(list));
+    return SORTS[list].some(([k]) => k === v) ? v : SORTS[list][0][0];
+  }
+  function sortHead(list, title) {
+    const cur = sortChoice(list);
+    return `<div class="sechead"><h2>${title}</h2><select class="chip sort" data-sort="${list}" aria-label="Sort ${title.toLowerCase()}">${SORTS[list].map(([k, label]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${label}</option>`).join('')}</select></div>`;
+  }
+
   /* ---------- Recap ---------- */
   function recapSlides() {
     const m = M(), g = m.games, n = g.length, mine = me() && M().players.has(me()) ? me() : null;
@@ -819,16 +975,19 @@
     slides.push({ title, big: String(n), label: n === 1 ? 'game of Root' : 'games of Root', lines: [`Played across ${plural(m.months.size, 'month')}`, `${fUsed} of 13 factions picked`, `${mUsed} of ${MAPS.length} maps used`] });
 
     const playerSlide = p => ({ title: p.name === mine ? 'Your year' : `${p.name}'s year`, player: p.name, accent: colour(p.name), big: String(p.wins), label: `${p.wins === 1 ? 'win' : 'wins'} from ${plural(p.played, 'game')}`,
-      lines: [`${pct(p.wins, p.played)}% won, ${ordinal(p.rank)} in the standings`, p.favourite ? `Favourite faction: ${p.favourite.faction}` : 'No favourite faction yet', `Best run: ${plural(p.bestStreak, 'win')} in a row`, `${p.badgeCount} of ${BADGES.length} badges`] });
+      lines: [p.rank ? `${ordinal(p.rank)} in the standings, ${SCORE_WORD} ${fmt1(p.league)}` : 'Not ranked yet', `${pct(p.wins, p.played)}% of games won`, p.favourite ? `Favourite faction: ${p.favourite.faction}` : 'No favourite faction yet', `Best run: ${plural(p.bestStreak, 'win')} in a row`, `${p.badgeCount} of ${BADGES.length} badges`] });
     if (mine) slides.push(playerSlide(m.players.get(mine)));
 
-    const champ = m.board[0];
-    if (champ.wins) {
-      const tied = m.board.filter(p => p.wins === champ.wins);
-      slides.push(tied.length > 1
-        ? { title: 'Most wins', big: listAnd(tied.map(p => p.name)), word: true, label: `level on ${plural(champ.wins, 'win')}`, lines: tied.map(p => `${p.name}: ${pct(p.wins, p.played)}% of ${plural(p.played, 'game')} won`) }
-        : { title: 'Most wins', big: champ.name, word: true, player: champ.name, accent: colour(champ.name), label: `${plural(champ.wins, 'win')} from ${plural(champ.played, 'game')}`, lines: [`${pct(champ.wins, champ.played)}% win rate`, champ.bestFaction ? `Won most as ${champ.bestFaction.faction}` : ''] });
-    }
+    const leaders = m.ranked.filter(p => p.rank === 1);
+    const champ = leaders[0];
+    if (champ) slides.push(leaders.length > 1
+      ? { title: 'Top of the table', big: listAnd(leaders.map(p => p.name)), word: true, label: `level on a ${SCORE_WORD} of ${fmt1(champ.league)}`, lines: leaders.map(p => `${p.name}: ${plural(p.wins, 'win')} from ${plural(p.played, 'game')}`) }
+      : { title: 'Top of the table', big: champ.name, word: true, player: champ.name, accent: colour(champ.name), label: `${cap(SCORE_WORD)} ${fmt1(champ.league)}`, lines: [`${fmt1(champ.avgPoints)} points a game`, `${plural(champ.wins, 'win')} from ${plural(champ.played, 'game')}`, champ.bestFaction ? `Won most as ${champ.bestFaction.faction}` : ''] });
+    const mostWins = Math.max(0, ...m.board.map(p => p.wins));
+    const winners = m.board.filter(p => p.wins === mostWins);
+    if (mostWins && !(winners.length === 1 && winners[0] === champ)) slides.push(winners.length > 1
+      ? { title: 'Most wins', big: listAnd(winners.map(p => p.name)), word: true, label: `level on ${plural(mostWins, 'win')}`, lines: winners.map(p => `${p.name}: ${pct(p.wins, p.played)}% of ${plural(p.played, 'game')} won`) }
+      : { title: 'Most wins', big: winners[0].name, word: true, player: winners[0].name, accent: colour(winners[0].name), label: `${plural(mostWins, 'win')} from ${plural(winners[0].played, 'game')}`, lines: [`${pct(winners[0].wins, winners[0].played)}% win rate`] });
     const rated = m.board.filter(p => p.played >= 5).sort((a, b) => b.winRate - a.winRate)[0];
     if (rated && rated !== champ && rated.wins) slides.push({ title: 'Best win rate', big: `${pct(rated.wins, rated.played)}%`, player: rated.name, accent: colour(rated.name), label: rated.name, lines: [`${plural(rated.wins, 'win')} from ${plural(rated.played, 'game')}`] });
 
@@ -1050,6 +1209,7 @@
     else if (route === 'game') html = viewGame(arg);
     else if (route === 'stats') html = viewStats();
     else if (route === 'recap') html = viewRecap();
+    else if (route === 'points') html = viewPoints();
     else html = viewHome();
     view.innerHTML = html;
     if (state.enter) { const el = document.getElementById('swipe'); if (el) el.classList.add(state.enter); state.enter = null; }
@@ -1156,6 +1316,15 @@
       const pair = [args[0], args[1]];
       pair[e.target.dataset.cmp === 'a' ? 0 : 1] = e.target.value;
       location.replace(`#/compare/${encodeURIComponent(pair[0])}/${encodeURIComponent(pair[1])}`);
+      return;
+    }
+    if (e.target.matches('[data-sort]')) {
+      const list = e.target.dataset.sort;
+      if (SORTS[list] && SORTS[list].some(([k]) => k === e.target.value)) store.set(sortKey(list), e.target.value);
+      const y = window.scrollY;
+      render(); window.scrollTo(0, y);
+      const again = document.querySelector(`[data-sort="${list}"]`);
+      if (again) again.focus({ preventScroll: true });
       return;
     }
     if (e.target.matches('[data-year]')) {

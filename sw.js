@@ -1,5 +1,5 @@
 // Keeps the app working offline. Game data is cached by the app itself.
-const CACHE = 'woodland-ledger-v1';
+const CACHE = 'woodland-ledger-v2';
 const SHELL = ['./', 'index.html', 'app.js', 'config.js', 'demo-data.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
