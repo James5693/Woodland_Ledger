@@ -2744,6 +2744,10 @@
   setInterval(paintRefresh, 60000);
 
   if ('serviceWorker' in navigator && window.isSecureContext) {
+    // When a new version of the app takes over, reload once so its files show straight away.
+    const hadOne = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadOne && !reloading) { reloading = true; location.reload(); } });
     navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is optional */ });
   }
 
