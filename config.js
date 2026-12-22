@@ -2,11 +2,11 @@
 window.LEDGER_CONFIG = {
   // Paste your Google Sheet's "Publish to web" CSV link between the quotes.
   // Leave it empty to see the app with sample games.
-  csvUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vTvAN-N90w6Em0XZpvgLDEsxwDj3gDk1YPOcE9l7DJKLKdTDBndq84wPPaqRmnSDg/pub?gid=1238481213&single=true&output=csv",
+  csvUrl: ""// "https://docs.google.com/spreadsheets/d/e/2PACX-1vTvAN-N90w6Em0XZpvgLDEsxwDj3gDk1YPOcE9l7DJKLKdTDBndq84wPPaqRmnSDg/pub?gid=1238481213&single=true&output=csv",
 
   // The Seasons tab's "Publish to web" CSV link, published the same way as the games link
   // but choosing the Seasons sheet. Leave it empty and each calendar year is a season.
-  seasonsUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vTvAN-N90w6Em0XZpvgLDEsxwDj3gDk1YPOcE9l7DJKLKdTDBndq84wPPaqRmnSDg/pub?gid=1481091162&single=true&output=csv",
+  seasonsUrl: ""//"https://docs.google.com/spreadsheets/d/e/2PACX-1vTvAN-N90w6Em0XZpvgLDEsxwDj3gDk1YPOcE9l7DJKLKdTDBndq84wPPaqRmnSDg/pub?gid=1481091162&single=true&output=csv",
 
   // Which season the app opens on. "auto" opens on the season going on now (or the
   // latest one with games); without a Seasons tab, on this year. Use a year (2027) or
